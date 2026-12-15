@@ -17,6 +17,7 @@
     </queries>
 
     <application
+        android:name=".Hlog2Application"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

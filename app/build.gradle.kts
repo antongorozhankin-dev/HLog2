@@ -42,8 +42,8 @@ android {
         applicationId = "net.slvrprojects.hlog2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.5.1"
+        versionCode = 11
+        versionName = "0.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -61,6 +61,16 @@ android {
             "String",
             "LABELER_PASSWORD",
             javaString(localValue("hlog2.labeler.password", "HLOG2_LABELER_PASSWORD")),
+        )
+        buildConfigField(
+            "String",
+            "CRASH_ENDPOINT",
+            javaString(localValue("hlog2.crash.endpoint", "HLOG2_CRASH_ENDPOINT")),
+        )
+        buildConfigField(
+            "String",
+            "CRASH_API_KEY",
+            javaString(localValue("hlog2.crash.apiKey", "HLOG2_CRASH_API_KEY")),
         )
     }
 
@@ -122,6 +132,8 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/crashreporter.aar"))
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
