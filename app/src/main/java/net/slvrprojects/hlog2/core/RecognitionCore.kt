@@ -3,25 +3,39 @@ package net.slvrprojects.hlog2.core
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import net.slvrprojects.hlog2.R
 import net.slvrprojects.hlog2.audio.AudioEngine
+import net.slvrprojects.hlog2.audio.BurstDetector
 import net.slvrprojects.hlog2.audio.CallsignParser
 import net.slvrprojects.hlog2.audio.CallsignRecognizer
 import net.slvrprojects.hlog2.audio.SpeechSegmenter
 import java.util.Locale
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 /**
  * Recognition-only pipeline for the "Распознавание QSO" screen: microphone ->
  * VAD -> callsign model -> parser -> confirmation/dedup -> UI log.
  *
- * It does not record WAV samples; sample recording stays in [CaptureCore].
+ * Created once by [net.slvrprojects.hlog2.AppContainer] and injected into the
+ * foreground service and ViewModel. All state mutations happen on a single
+ * coroutine actor (Channel + dedicated dispatcher); audio callbacks, model
+ * loading and inference only post events into that actor. It does not record
+ * WAV samples; sample recording stays in [CaptureCore].
  */
-object RecognitionCore {
+class RecognitionCore(
+    private val appContext: Context,
+    private val callsignLog: CallsignLog,
+    private val recognizerFactory: (Context) -> CallsignRecognizer = ::CallsignRecognizer,
+) {
 
     data class UiState(
         val running: Boolean = false,
@@ -38,28 +52,40 @@ object RecognitionCore {
         val detections: List<CallsignLog.Entry> = emptyList(),
     )
 
-    private const val TAG = "Hlog2"
-    private const val PUBLISH_INTERVAL_MS = 80L
-    private const val STATUS_LOG_INTERVAL_MS = 2_000L
-
-    private const val MAX_DETECTIONS = 200
-    private const val MIN_CONFIDENCE = 0.45f
-    private const val JOURNAL_DEDUP_WINDOW_MS = 120_000L
+    private sealed interface Event {
+        data object Initialize : Event
+        data class Start(val ack: CompletableDeferred<Boolean>) : Event
+        data class Stop(val ack: CompletableDeferred<Unit>?) : Event
+        data object ClearError : Event
+        data class Level(val session: Long, val level: AudioEngine.Level) : Event
+        data class Burst(val session: Long, val burst: BurstDetector.Burst) : Event
+        data class Segment(val session: Long, val segment: SpeechSegmenter.Segment) : Event
+        data class AudioError(val session: Long, val error: AudioEngine.Error) : Event
+        data class ModelLoaded(
+            val session: Long,
+            val recognizer: CallsignRecognizer,
+        ) : Event
+        data class ModelFailed(val session: Long, val error: Throwable) : Event
+        data class SegmentRecognized(
+            val session: Long,
+            val segment: SpeechSegmenter.Segment,
+            val groups: List<CallsignRecognizer.Group>?,
+            val error: Throwable?,
+            val elapsedMs: Long,
+        ) : Event
+    }
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
-    private val stateLock = Any()
-    private val detectLock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    private val ioDispatcher = Dispatchers.IO
+    private val inferenceDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val events = Channel<Event>(Channel.UNLIMITED)
 
     private var engine: AudioEngine? = null
-    private var callsignLog: CallsignLog? = null
-    @Volatile
     private var recognizer: CallsignRecognizer? = null
-    private var inferenceExecutor: ExecutorService? = null
-    @Volatile
     private var running = false
-    @Volatile
     private var sessionId = 0L
     private var startedAtElapsed = 0L
     private var lastPublishElapsed = 0L
@@ -67,153 +93,183 @@ object RecognitionCore {
     private var sourceLabel = ""
     private var segmentsQueued = 0
     private var segmentsProcessed = 0
-
     private val lastLoggedAt = HashMap<String, Long>()
 
-    fun init(context: Context) {
-        val appContext = context.applicationContext
-        if (callsignLog == null) {
-            val log = CallsignLog(appContext)
-            callsignLog = log
-            val entries = runCatching { log.load() }.getOrDefault(emptyList())
-            entries.forEach { entry ->
-                val previous = lastLoggedAt[entry.callsign]
-                if (previous == null || entry.utcMs > previous) {
-                    lastLoggedAt[entry.callsign] = entry.utcMs
+    init {
+        scope.launch {
+            for (event in events) {
+                try {
+                    handle(event)
+                } catch (error: Throwable) {
+                    Log.e(TAG, "recognition actor error", error)
                 }
             }
-            Log.d(TAG, "recognition init: журнал прочитан, записей=${entries.size}")
         }
-        if (inferenceExecutor == null) {
-            inferenceExecutor = Executors.newSingleThreadExecutor { runnable ->
-                Thread(runnable, "hlog2-infer")
-            }
-        }
+        events.trySend(Event.Initialize)
     }
 
-    /**
-     * Starts a new recognition session: clears the session list/counter, loads
-     * the model if needed and starts microphone capture. Returns false only if
-     * capture could not be started synchronously.
-     */
-    fun start(context: Context): Boolean {
-        synchronized(stateLock) {
-            if (running) {
-                Log.d(TAG, "recognition start: уже запущено")
-                return true
-            }
-            init(context)
-            val appContext = context.applicationContext
-            val loaded = recognizer
-            running = true
-            sessionId++
-            val currentSession = sessionId
-            startedAtElapsed = SystemClock.elapsedRealtime()
-            lastPublishElapsed = 0L
-            lastStatusLogElapsed = 0L
-            segmentsQueued = 0
-            segmentsProcessed = 0
-            sourceLabel = ""
-            Log.d(
-                TAG,
-                "recognition start: сессия=$currentSession, модель_готова=${loaded != null}",
-            )
-            _ui.value = UiState(
-                running = true,
-                modelLoading = loaded == null,
-                modelReady = loaded != null,
-                detections = emptyList(),
-            )
-            if (loaded == null) {
-                Log.d(TAG, "recognition start: запуск загрузки модели")
-                Thread(
-                    { loadModelAndStartEngine(appContext, currentSession) },
-                    "hlog2-model-load",
-                ).start()
-            } else {
-                startEngineLocked(appContext, currentSession)
-            }
-            return running
-        }
+    /** Starts a recognition session and returns true once it is active/loading. */
+    suspend fun start(): Boolean {
+        val ack = CompletableDeferred<Boolean>()
+        events.send(Event.Start(ack))
+        return ack.await()
+    }
+
+    suspend fun stop() {
+        val ack = CompletableDeferred<Unit>()
+        events.send(Event.Stop(ack))
+        ack.await()
+    }
+
+    /** Fire-and-forget stop for Service.onDestroy. */
+    fun requestStop() {
+        events.trySend(Event.Stop(null))
     }
 
     fun clearError() {
-        _ui.update { it.copy(error = null) }
+        events.trySend(Event.ClearError)
     }
 
-    fun stop() {
-        synchronized(stateLock) {
-            val current = engine
-            if (!running && current == null) {
-                Log.d(TAG, "recognition stop: уже остановлено")
-                return
+    private fun handle(event: Event) {
+        when (event) {
+            Event.Initialize -> loadJournal()
+            is Event.Start -> event.ack.complete(startLocked())
+            is Event.Stop -> {
+                stopLocked()
+                event.ack?.complete(Unit)
             }
-            Log.d(
-                TAG,
-                "recognition stop: elapsed=${SystemClock.elapsedRealtime() - startedAtElapsed}мс, " +
-                    "очередь=$segmentsQueued, обработано=$segmentsProcessed",
+
+            Event.ClearError -> _ui.update { it.copy(error = null) }
+            is Event.Level -> handleLevel(event)
+            is Event.Burst -> handleBurst(event)
+            is Event.Segment -> handleSegment(event)
+            is Event.AudioError -> handleAudioError(event)
+            is Event.ModelLoaded -> handleModelLoaded(event)
+            is Event.ModelFailed -> handleModelFailed(event)
+            is Event.SegmentRecognized -> handleSegmentRecognized(event)
+        }
+    }
+
+    private fun loadJournal() {
+        val entries = runCatching { callsignLog.load() }.getOrDefault(emptyList())
+        entries.forEach { entry ->
+            val previous = lastLoggedAt[entry.callsign]
+            if (previous == null || entry.utcMs > previous) {
+                lastLoggedAt[entry.callsign] = entry.utcMs
+            }
+        }
+        Log.d(TAG, "recognition init: журнал прочитан, записей=${entries.size}")
+    }
+
+    private fun startLocked(): Boolean {
+        if (running) {
+            Log.d(TAG, "recognition start: уже запущено")
+            return true
+        }
+        val loaded = recognizer
+        running = true
+        val currentSession = ++sessionId
+        startedAtElapsed = SystemClock.elapsedRealtime()
+        lastPublishElapsed = 0L
+        lastStatusLogElapsed = 0L
+        segmentsQueued = 0
+        segmentsProcessed = 0
+        sourceLabel = ""
+        Log.d(
+            TAG,
+            "recognition start: сессия=$currentSession, модель_готова=${loaded != null}",
+        )
+        _ui.value = UiState(
+            running = true,
+            modelLoading = loaded == null,
+            modelReady = loaded != null,
+            detections = emptyList(),
+        )
+        if (loaded == null) {
+            Log.d(TAG, "recognition start: запуск загрузки модели")
+            scope.launch(ioDispatcher) {
+                try {
+                    val model = recognizerFactory(appContext)
+                    events.send(Event.ModelLoaded(currentSession, model))
+                } catch (error: Throwable) {
+                    events.send(Event.ModelFailed(currentSession, error))
+                }
+            }
+            return true
+        }
+        return startEngineLocked(currentSession)
+    }
+
+    private fun stopLocked() {
+        val current = engine
+        if (!running && current == null) {
+            Log.d(TAG, "recognition stop: уже остановлено")
+            return
+        }
+        Log.d(
+            TAG,
+            "recognition stop: elapsed=${SystemClock.elapsedRealtime() - startedAtElapsed}мс, " +
+                "очередь=$segmentsQueued, обработано=$segmentsProcessed",
+        )
+        running = false
+        sessionId++
+        engine = null
+        if (current != null) {
+            Log.d(TAG, "audio: остановка")
+            current.stop()
+            Log.d(TAG, "audio: остановлено")
+        }
+        _ui.update {
+            it.copy(
+                running = false,
+                levelDb = -120f,
+                peakDb = -120f,
+                noiseFloorDb = -95f,
+                modelLoading = false,
             )
-            running = false
-            sessionId++
-            engine = null
-            if (current != null) {
-                Log.d(TAG, "audio: остановка")
-                current.stop()
-                Log.d(TAG, "audio: остановлено")
+        }
+        Log.d(TAG, "recognition stopped")
+    }
+
+    private fun handleModelLoaded(event: Event.ModelLoaded) {
+        if (!running || sessionId != event.session) {
+            Log.d(TAG, "model load: сессия уже остановлена, аудио не запускаем")
+            try {
+                event.recognizer.close()
+            } catch (error: Throwable) {
+                Log.w(TAG, "model load: не удалось закрыть модель", error)
             }
-            _ui.update {
-                it.copy(
-                    running = false,
-                    levelDb = -120f,
-                    peakDb = -120f,
-                    noiseFloorDb = -95f,
-                    modelLoading = false,
-                )
-            }
-            Log.d(TAG, "recognition stopped")
+            return
+        }
+        recognizer = event.recognizer
+        Log.i(TAG, "model load: успешно загружена")
+        _ui.update {
+            it.copy(
+                modelLoading = false,
+                modelReady = true,
+                modelError = null,
+            )
+        }
+        startEngineLocked(event.session)
+    }
+
+    private fun handleModelFailed(event: Event.ModelFailed) {
+        if (sessionId != event.session) return
+        running = false
+        Log.e(TAG, "model load: ошибка", event.error)
+        val detail = event.error.message ?: event.error.javaClass.simpleName
+        _ui.update {
+            it.copy(
+                running = false,
+                modelLoading = false,
+                modelReady = false,
+                modelError = event.error.message ?: appContext.getString(R.string.error_model_unknown),
+                error = appContext.getString(R.string.error_model, detail),
+            )
         }
     }
 
-    private fun loadModelAndStartEngine(appContext: Context, expectedSession: Long) {
-        Log.d(TAG, "model load: старт")
-        try {
-            val loaded = CallsignRecognizer(appContext)
-            recognizer = loaded
-            Log.i(TAG, "model load: успешно загружена")
-            _ui.update {
-                it.copy(
-                    modelLoading = false,
-                    modelReady = true,
-                    modelError = null,
-                )
-            }
-            synchronized(stateLock) {
-                if (!running || sessionId != expectedSession) {
-                    Log.d(TAG, "model load: сессия уже остановлена, аудио не запускаем")
-                    return
-                }
-                startEngineLocked(appContext, expectedSession)
-            }
-        } catch (error: Throwable) {
-            Log.e(TAG, "model load: ошибка", error)
-            synchronized(stateLock) {
-                if (sessionId == expectedSession) {
-                    running = false
-                }
-                _ui.update {
-                    it.copy(
-                        running = false,
-                        modelLoading = false,
-                        modelReady = false,
-                        modelError = error.message ?: "не удалось загрузить модель",
-                        error = "Ошибка модели: ${error.message ?: error.javaClass.simpleName}",
-                    )
-                }
-            }
-        }
-    }
-
-    private fun startEngineLocked(appContext: Context, expectedSession: Long) {
+    private fun startEngineLocked(expectedSession: Long): Boolean {
         val audio = AudioEngine(
             sampleRate = AudioConstraints.SAMPLE_RATE,
             frameMs = AudioConstraints.FRAME_MS,
@@ -222,10 +278,10 @@ object RecognitionCore {
             // recognition results instead of waiting for Stop to flush VAD.
             maxSegmentMs = 8_000,
         )
-        audio.onLevel = ::onLevel
-        audio.onBurst = ::onBurst
-        audio.onSegment = ::onSegment
-        audio.onError = ::onAudioError
+        audio.onLevel = { level -> events.trySend(Event.Level(expectedSession, level)) }
+        audio.onBurst = { burst -> events.trySend(Event.Burst(expectedSession, burst)) }
+        audio.onSegment = { segment -> events.trySend(Event.Segment(expectedSession, segment)) }
+        audio.onError = { error -> events.trySend(Event.AudioError(expectedSession, error)) }
         engine = audio
         Log.d(TAG, "audio: запуск захвата для распознавания")
         audio.start(appContext)
@@ -236,16 +292,17 @@ object RecognitionCore {
             _ui.update {
                 it.copy(
                     running = false,
-                    error = it.error ?: "Не удалось запустить микрофон",
+                    error = it.error ?: audio.lastError?.let(appContext::audioErrorMessage)
+                        ?: appContext.getString(R.string.error_start_microphone),
                 )
             }
-            return
+            return false
         }
         if (!running || sessionId != expectedSession) {
             Log.d(TAG, "audio: сессия устарела во время запуска, останавливаем")
             audio.stop()
             if (engine === audio) engine = null
-            return
+            return false
         }
         sourceLabel = audio.sourceLabel
         Log.i(TAG, "recognition started: источник=$sourceLabel")
@@ -260,24 +317,27 @@ object RecognitionCore {
                 noiseFloorDb = -95f,
             )
         }
+        return true
     }
 
-    private fun onAudioError(message: String) {
-        Log.e(TAG, "audio error: $message")
-        _ui.update { it.copy(error = message) }
+    private fun handleAudioError(event: Event.AudioError) {
+        if (event.session != sessionId) return
+        Log.e(TAG, "audio error: ${event.error}")
+        _ui.update { it.copy(error = appContext.audioErrorMessage(event.error)) }
     }
 
-    private fun onLevel(level: AudioEngine.Level) {
+    private fun handleLevel(event: Event.Level) {
+        if (!running || event.session != sessionId) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastPublishElapsed >= PUBLISH_INTERVAL_MS) {
             lastPublishElapsed = now
-            val currentEngine = engine ?: return
+            val currentEngine = engine
             _ui.update {
                 it.copy(
                     elapsedMs = now - startedAtElapsed,
-                    levelDb = level.rmsDb,
-                    peakDb = level.peakDb,
-                    noiseFloorDb = currentEngine.detector.noiseFloorDb,
+                    levelDb = event.level.rmsDb,
+                    peakDb = event.level.peakDb,
+                    noiseFloorDb = currentEngine?.detector?.noiseFloorDb ?: it.noiseFloorDb,
                 )
             }
         }
@@ -286,7 +346,7 @@ object RecognitionCore {
             Log.d(
                 TAG,
                 "работа: elapsed=${now - startedAtElapsed}мс, " +
-                    "level=${fmt(level.rmsDb)}дБ, peak=${fmt(level.peakDb)}дБ, " +
+                    "level=${fmt(event.level.rmsDb)}дБ, peak=${fmt(event.level.peakDb)}дБ, " +
                     "noiseFloor=${fmt(engine?.detector?.noiseFloorDb ?: -95f)}дБ, " +
                     "source=$sourceLabel, segments=$segmentsProcessed/$segmentsQueued, " +
                     "detections=${_ui.value.detections.size}",
@@ -294,46 +354,72 @@ object RecognitionCore {
         }
     }
 
-    private fun onBurst(burst: net.slvrprojects.hlog2.audio.BurstDetector.Burst) {
-        Log.d(TAG, "burst: длительность=${burst.durationMs}мс, пик=${fmt(burst.peakDb)}дБ")
+    private fun handleBurst(event: Event.Burst) {
+        if (!running || event.session != sessionId) return
+        Log.d(
+            TAG,
+            "burst: длительность=${event.burst.durationMs}мс, пик=${fmt(event.burst.peakDb)}дБ",
+        )
     }
 
-    private fun onSegment(segment: SpeechSegmenter.Segment) {
+    private fun handleSegment(event: Event.Segment) {
+        if (!running || event.session != sessionId) return
         val current = recognizer
-        val executor = inferenceExecutor
-        if (current == null || executor == null) {
-            Log.d(TAG, "VAD: сегмент пропущен, модель/исполнитель ещё не готовы")
+        if (current == null) {
+            Log.d(TAG, "VAD: сегмент пропущен, модель ещё не готова")
             return
         }
         segmentsQueued++
         Log.d(
             TAG,
-            "VAD: сегмент #$segmentsQueued, ${segment.durationMs}мс, " +
-                "${segment.samples.size} отсчётов, startUtc=${segment.startUtcMs}",
+            "VAD: сегмент #$segmentsQueued, ${event.segment.durationMs}мс, " +
+                "${event.segment.samples.size} отсчётов, startUtc=${event.segment.startUtcMs}",
         )
-        try {
-            executor.execute { processSegment(current, segment) }
-        } catch (error: Throwable) {
-            Log.e(TAG, "VAD: не удалось поставить сегмент в очередь", error)
+        val segment = event.segment
+        val session = event.session
+        scope.launch(inferenceDispatcher) {
+            val started = SystemClock.elapsedRealtime()
+            try {
+                val groups = current.recognize(segment.samples)
+                val elapsed = SystemClock.elapsedRealtime() - started
+                events.send(
+                    Event.SegmentRecognized(
+                        session = session,
+                        segment = segment,
+                        groups = groups,
+                        error = null,
+                        elapsedMs = elapsed,
+                    ),
+                )
+            } catch (error: Throwable) {
+                val elapsed = SystemClock.elapsedRealtime() - started
+                events.send(
+                    Event.SegmentRecognized(
+                        session = session,
+                        segment = segment,
+                        groups = null,
+                        error = error,
+                        elapsedMs = elapsed,
+                    ),
+                )
+            }
         }
     }
 
-    private fun processSegment(recognizer: CallsignRecognizer, segment: SpeechSegmenter.Segment) {
+    private fun handleSegmentRecognized(event: Event.SegmentRecognized) {
+        if (!running || event.session != sessionId) return
         val current = ++segmentsProcessed
-        Log.d(TAG, "recognize: сегмент #$current, ${segment.durationMs}мс -> модель")
-        val started = SystemClock.elapsedRealtime()
-        val groups = try {
-            recognizer.recognize(segment.samples)
-        } catch (error: Throwable) {
-            Log.e(TAG, "recognize: ошибка инференса", error)
-            val message = "Ошибка распознавания: ${error.message ?: error.javaClass.simpleName}"
+        if (event.error != null) {
+            Log.e(TAG, "recognize: ошибка инференса", event.error)
+            val detail = event.error.message ?: event.error.javaClass.simpleName
+            val message = appContext.getString(R.string.error_recognition, detail)
             _ui.update { state ->
                 if (state.modelError == message) state else state.copy(modelError = message)
             }
             return
         }
-        val elapsed = SystemClock.elapsedRealtime() - started
-        Log.d(TAG, "recognize: сегмент #$current готов за ${elapsed}мс, групп=${groups.size}")
+        val groups = event.groups.orEmpty()
+        Log.d(TAG, "recognize: сегмент #$current готов за ${event.elapsedMs}мс, групп=${groups.size}")
         _ui.update { it.copy(segmentsProcessed = current) }
         if (groups.isEmpty()) {
             Log.d(TAG, "recognize: сегмент #$current -> пусто (нет токенов)")
@@ -363,49 +449,56 @@ object RecognitionCore {
         }
         val candidates = CallsignParser.parse(raw)
         Log.d(TAG, "parser: \"$raw\" -> $candidates")
-        val detectedUtcMs = segment.startUtcMs + groups.minOf { it.startOffsetMs }
+        val detectedUtcMs = event.segment.startUtcMs + groups.minOf { it.startOffsetMs }
         for (callsign in candidates) {
             handleCandidate(callsign, confidence, detectedUtcMs)
         }
     }
 
     private fun handleCandidate(callsign: String, confidence: Float, utcMs: Long) {
-        synchronized(detectLock) {
-            // Add every valid recognition to the UI immediately, without waiting
-            // for a repeated transmission or for Stop (which flushes the VAD).
-            val entry = CallsignLog.Entry(
-                utcMs = utcMs,
-                callsign = callsign,
-                confidence = confidence,
+        // Add every valid recognition to the UI immediately, without waiting
+        // for a repeated transmission or for Stop (which flushes the VAD).
+        val entry = CallsignLog.Entry(
+            utcMs = utcMs,
+            callsign = callsign,
+            confidence = confidence,
+        )
+        Log.i(
+            TAG,
+            "detected $callsign: confidence=${fmt(confidence)}, " +
+                "utcMs=$utcMs, сессия_позывных=${_ui.value.detections.size + 1}",
+        )
+        _ui.update { state ->
+            state.copy(
+                detections = (state.detections + entry)
+                    .sortedBy { it.utcMs }
+                    .takeLast(MAX_DETECTIONS),
             )
-            Log.i(
-                TAG,
-                "detected $callsign: confidence=${fmt(confidence)}, " +
-                    "utcMs=$utcMs, сессия_позывных=${_ui.value.detections.size + 1}",
-            )
-            _ui.update { state ->
-                state.copy(
-                    detections = (state.detections + entry)
-                        .sortedBy { it.utcMs }
-                        .takeLast(MAX_DETECTIONS),
-                )
-            }
-
-            // The journal keeps the longer dedup window so repeating QSO
-            // phrases do not flood callsigns.jsonl.
-            val previous = lastLoggedAt[callsign]
-            if (previous != null && kotlin.math.abs(utcMs - previous) < JOURNAL_DEDUP_WINDOW_MS) {
-                Log.d(
-                    TAG,
-                    "journal $callsign: дубликат в пределах " +
-                        "${JOURNAL_DEDUP_WINDOW_MS}мс, не пишу в файл",
-                )
-                return
-            }
-            lastLoggedAt[callsign] = utcMs
-            callsignLog?.append(entry)
         }
+
+        // The journal keeps the longer dedup window so repeating QSO phrases
+        // do not flood callsigns.jsonl.
+        val previous = lastLoggedAt[callsign]
+        if (previous != null && kotlin.math.abs(utcMs - previous) < JOURNAL_DEDUP_WINDOW_MS) {
+            Log.d(
+                TAG,
+                "journal $callsign: дубликат в пределах " +
+                    "${JOURNAL_DEDUP_WINDOW_MS}мс, не пишу в файл",
+            )
+            return
+        }
+        lastLoggedAt[callsign] = utcMs
+        callsignLog.append(entry)
     }
 
     private fun fmt(value: Float): String = String.format(Locale.US, "%.2f", value)
+
+    private companion object {
+        const val TAG = "Hlog2"
+        const val PUBLISH_INTERVAL_MS = 80L
+        const val STATUS_LOG_INTERVAL_MS = 2_000L
+        const val MAX_DETECTIONS = 200
+        const val MIN_CONFIDENCE = 0.45f
+        const val JOURNAL_DEDUP_WINDOW_MS = 120_000L
+    }
 }

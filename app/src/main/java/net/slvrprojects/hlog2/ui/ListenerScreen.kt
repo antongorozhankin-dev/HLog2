@@ -1,10 +1,10 @@
 package net.slvrprojects.hlog2.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.content.pm.PackageManager
-import android.util.Log
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,10 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,7 +41,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,33 +55,51 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import net.slvrprojects.hlog2.R
 import net.slvrprojects.hlog2.core.CaptureCore
 import net.slvrprojects.hlog2.core.SampleStore
-import net.slvrprojects.hlog2.core.RecognitionCore
 import net.slvrprojects.hlog2.core.ServerUpload
-import net.slvrprojects.hlog2.service.CaptureService
-import net.slvrprojects.hlog2.service.RecognitionService
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
-fun ListenerScreen() {
+fun ListenerScreen(viewModel: CaptureViewModel) {
     val context = LocalContext.current
-    val state by CaptureCore.ui.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-
-    var samples by remember { mutableStateOf<List<SampleStore.SampleInfo>>(emptyList()) }
+    val state by viewModel.ui.collectAsStateWithLifecycle()
+    val samples by viewModel.samples.collectAsStateWithLifecycle()
+    val uploads by viewModel.uploads.collectAsStateWithLifecycle()
     var permissionDenied by remember { mutableStateOf(false) }
-    var uploading by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(state.samplesVersion) {
-        samples = withContext(Dispatchers.IO) { CaptureCore.listSamples() }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is CaptureUiEvent.UploadFinished -> Toast.makeText(
+                    context,
+                    uploadMessage(context, event.result),
+                    Toast.LENGTH_LONG,
+                ).show()
+
+                is CaptureUiEvent.UploadSummary -> {
+                    var message = context.getString(
+                        R.string.upload_summary,
+                        event.added,
+                        event.duplicates,
+                        event.failed,
+                    )
+                    if (event.failed > 0 && event.lastError != null) {
+                        message += " — " + ServerUpload.errorMessage(context, event.lastError)
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+
+                is CaptureUiEvent.UploadCancelled -> Toast.makeText(
+                    context,
+                    context.getString(R.string.upload_cancelled),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -90,23 +107,19 @@ fun ListenerScreen() {
     ) { result ->
         if (result[Manifest.permission.RECORD_AUDIO] == true) {
             permissionDenied = false
-            CaptureService.start(context)
+            viewModel.start()
         } else {
             permissionDenied = true
         }
     }
 
     fun startCapture() {
-        if (RecognitionCore.ui.value.running) {
-            Log.d("Hlog2", "ListenerScreen: остановка распознавания перед началом записи")
-            RecognitionService.stop(context)
-        }
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            CaptureService.start(context)
+            viewModel.start()
         } else {
             val permissions = buildList {
                 add(Manifest.permission.RECORD_AUDIO)
@@ -119,67 +132,15 @@ fun ListenerScreen() {
     }
 
     fun shareAll() {
-        scope.launch {
-            val target = File(context.cacheDir, "hlog2_samples_${System.currentTimeMillis()}.zip")
-            val result = withContext(Dispatchers.IO) { CaptureCore.exportAllSamples(target) }
-            if (result == null) {
-                samples = withContext(Dispatchers.IO) { CaptureCore.listSamples() }
-            } else {
-                shareFile(context, result, mimeType = "application/zip", title = "Отправить все семплы")
+        viewModel.exportAll { result ->
+            if (result != null) {
+                shareFile(
+                    context,
+                    result,
+                    mimeType = "application/zip",
+                    title = context.getString(R.string.listener_share_all_title),
+                )
             }
-        }
-    }
-
-    fun uploadMessage(result: ServerUpload.Result): String = when {
-        !result.ok -> context.getString(R.string.upload_error, result.error.orEmpty())
-        result.imported > 0 -> context.getString(R.string.upload_ok, result.clips)
-        result.duplicates > 0 -> context.getString(R.string.upload_duplicate)
-        else -> context.getString(R.string.upload_done)
-    }
-
-    fun uploadSample(sample: SampleStore.SampleInfo) {
-        val name = sample.wav.name
-        if (name in uploading) return
-        Log.d("Hlog2", "upload sample start: $name")
-        uploading = uploading + name
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { ServerUpload.upload(sample.wav) }
-            uploading = uploading - name
-            Log.d(
-                "Hlog2",
-                "upload sample done: $name ok=${result.ok} imported=${result.imported} " +
-                    "duplicates=${result.duplicates} clips=${result.clips} error=${result.error}",
-            )
-            Toast.makeText(context, uploadMessage(result), Toast.LENGTH_LONG).show()
-        }
-    }
-
-    fun uploadAll() {
-        val items = samples
-        if (items.isEmpty() || uploading.isNotEmpty()) return
-        scope.launch {
-            var added = 0
-            var duplicates = 0
-            var failed = 0
-            var lastError = ""
-            for (sample in items) {
-                val name = sample.wav.name
-                if (name in uploading) continue
-                Log.d("Hlog2", "upload all start: $name")
-                uploading = uploading + name
-                val result = withContext(Dispatchers.IO) { ServerUpload.upload(sample.wav) }
-                uploading = uploading - name
-                if (result.ok) {
-                    if (result.imported > 0) added++ else if (result.duplicates > 0) duplicates++
-                } else {
-                    failed++
-                    lastError = result.error.orEmpty()
-                    Log.e("Hlog2", "upload all failed: $name ${result.error}")
-                }
-            }
-            var message = context.getString(R.string.upload_summary, added, duplicates, failed)
-            if (failed > 0 && lastError.isNotBlank()) message += " — $lastError"
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -190,82 +151,94 @@ fun ListenerScreen() {
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            Header(
+                state = state,
+                onInfo = {
+                    context.startActivity(Intent(context, InfoActivity::class.java))
+                },
+            )
+        }
+
+        if (state.memoVisible) {
             item {
-                Header(
-                    state = state,
-                    onInfo = {
-                        context.startActivity(Intent(context, InfoActivity::class.java))
+                MemoCard(onDismiss = viewModel::hideMemo)
+            }
+        }
+
+        item {
+            LevelCard(state)
+        }
+
+        item {
+            ControlCard(
+                state = state,
+                onToggle = {
+                    if (state.running) viewModel.stop() else startCapture()
+                },
+            )
+        }
+
+        if (permissionDenied || state.error != null) {
+            item {
+                MessageCard(
+                    text = if (permissionDenied) {
+                        stringResource(R.string.permission_rationale)
+                    } else {
+                        state.error.orEmpty()
+                    },
+                    onDismiss = {
+                        permissionDenied = false
+                        viewModel.clearError()
                     },
                 )
             }
+        }
 
-            if (state.memoVisible) {
-                item {
-                    MemoCard(onDismiss = { CaptureCore.hideMemo() })
-                }
-            }
+        item {
+            SamplesHeader(
+                count = samples.size,
+                uploading = uploads.isNotEmpty(),
+                onUploadAll = viewModel::uploadAll,
+                onShareAll = ::shareAll,
+                onRefresh = viewModel::refreshSamples,
+            )
+        }
 
+        if (samples.isEmpty()) {
             item {
-                LevelCard(state)
-            }
-
-            item {
-                ControlCard(
-                    state = state,
-                    onToggle = {
-                        Log.d("Hlog2", "MainActivity: нажата кнопка записи, running=${state.running}")
-                        if (state.running) CaptureService.stop(context) else startCapture()
-                    },
+                Text(
+                    text = stringResource(R.string.label_no_samples),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            if (permissionDenied || state.error != null) {
-                item {
-                    MessageCard(
-                        text = if (permissionDenied) stringResource(R.string.permission_rationale) else state.error.orEmpty(),
-                        onDismiss = {
-                            permissionDenied = false
-                            CaptureCore.clearError()
-                        },
-                    )
-                }
-            }
-
-            item {
-                SamplesHeader(
-                    count = samples.size,
-                    uploading = uploading.isNotEmpty(),
-                    onUploadAll = ::uploadAll,
-                    onShareAll = ::shareAll,
-                    onRefresh = {
-                        scope.launch {
-                            samples = withContext(Dispatchers.IO) { CaptureCore.listSamples() }
-                        }
-                    },
+        } else {
+            items(samples, key = { it.wav.absolutePath }) { sample ->
+                SampleRow(
+                    info = sample,
+                    uploading = sample.wav.name in uploads,
+                    uploadProgress = uploads[sample.wav.name],
+                    onUpload = { viewModel.uploadSample(sample) },
+                    onCancelUpload = { viewModel.cancelUpload(sample.wav.name) },
+                    onShare = { shareFile(context, sample.wav) },
+                    onEmail = { emailFile(context, sample.wav) },
+                    onDelete = { viewModel.deleteSample(sample) },
                 )
             }
-
-            if (samples.isEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(R.string.label_no_samples),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                items(samples, key = { it.wav.absolutePath }) { sample ->
-                    SampleRow(
-                        info = sample,
-                        uploading = sample.wav.name in uploading,
-                        onUpload = { uploadSample(sample) },
-                        onShare = { shareFile(context, sample.wav) },
-                        onEmail = { emailFile(context, sample.wav) },
-                        onDelete = { CaptureCore.deleteSample(sample) },
-                    )
-                }
-            }
+        }
     }
+}
+
+private fun uploadMessage(context: Context, result: ServerUpload.Result): String = when {
+    !result.ok -> context.getString(
+        R.string.upload_error,
+        result.error?.let { ServerUpload.errorMessage(context, it) }.orEmpty(),
+    )
+
+    result.imported > 0 -> context.getString(R.string.upload_ok, result.clips)
+    result.duplicates > 0 -> context.getString(R.string.upload_duplicate)
+    else -> context.getString(R.string.upload_done)
 }
 
 @Composable
@@ -307,7 +280,7 @@ private fun Header(state: CaptureCore.UiState, onInfo: () -> Unit) {
         }
         if (state.running && state.source.isNotEmpty()) {
             Text(
-                text = "Источник: ${state.source}",
+                text = stringResource(R.string.label_source, state.source),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -326,7 +299,7 @@ private fun LevelCard(state: CaptureCore.UiState) {
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${state.levelDb.toInt()} дБ",
+                    text = stringResource(R.string.label_db, state.levelDb.toInt()),
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -335,7 +308,8 @@ private fun LevelCard(state: CaptureCore.UiState) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "${stringResource(R.string.label_noise)}: ${state.noiseFloorDb.toInt()} дБ",
+                    text = "${stringResource(R.string.label_noise)}: " +
+                        stringResource(R.string.label_db, state.noiseFloorDb.toInt()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -474,7 +448,7 @@ private fun MessageCard(text: String, onDismiss: () -> Unit) {
                 color = Color(0xFFFFD7D7),
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onDismiss) { Text("ОК") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_ok)) }
         }
     }
 }
@@ -518,32 +492,40 @@ private fun SamplesHeader(
 private fun SampleRow(
     info: SampleStore.SampleInfo,
     uploading: Boolean,
+    uploadProgress: Float?,
     onUpload: () -> Unit,
+    onCancelUpload: () -> Unit,
     onShare: () -> Unit,
     onEmail: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${formatSampleTime(info.startUtcMs)} • ${formatSeconds(info.durationMs)}" +
-                        " • ${kindLabel(info.kind)}",
+                    text = "${formatSampleTime(info.startUtcMs)} • " +
+                        "${stringResource(R.string.format_seconds, info.durationMs / 1000.0)} • " +
+                        stringResource(kindLabelRes(info.kind)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "${info.wav.name} • ${formatSize(info.sizeBytes)}",
+                    text = "${info.wav.name} • ${formatSize(context, info.sizeBytes)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onUpload, enabled = !uploading) {
+            IconButton(
+                onClick = if (uploading) onCancelUpload else onUpload,
+                enabled = if (uploading) true else true,
+            ) {
                 if (uploading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
+                    Icon(
+                        painter = painterResource(R.drawable.ic_stop),
+                        contentDescription = stringResource(R.string.action_cancel_upload),
+                        tint = MaterialTheme.colorScheme.error,
                     )
                 } else {
                     Icon(
@@ -575,14 +557,22 @@ private fun SampleRow(
                 )
             }
         }
+        if (uploading) {
+            LinearProgressIndicator(
+                progress = { (uploadProgress ?: 0f).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+            )
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
     }
 }
 
-private fun kindLabel(kind: SampleStore.Kind): String = when (kind) {
-    SampleStore.Kind.SESSION -> "запись"
-    SampleStore.Kind.AUTO -> "авто"
-    SampleStore.Kind.MANUAL -> "вручную"
+private fun kindLabelRes(kind: SampleStore.Kind): Int = when (kind) {
+    SampleStore.Kind.SESSION -> R.string.kind_session
+    SampleStore.Kind.AUTO -> R.string.kind_auto
+    SampleStore.Kind.MANUAL -> R.string.kind_manual
 }
 
 private fun levelColor(db: Float): Color = when {
@@ -604,12 +594,3 @@ private fun formatElapsed(ms: Long): String {
 
 private fun formatSampleTime(utcMs: Long): String =
     SimpleDateFormat("dd.MM HH:mm:ss", Locale.getDefault()).format(Date(utcMs))
-
-private fun formatSeconds(ms: Long): String =
-    String.format(Locale.US, "%.1f с", ms / 1000.0)
-
-private fun formatSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes Б"
-    bytes < 1024 * 1024 -> String.format(Locale.US, "%.0f КБ", bytes / 1024.0)
-    else -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
-}

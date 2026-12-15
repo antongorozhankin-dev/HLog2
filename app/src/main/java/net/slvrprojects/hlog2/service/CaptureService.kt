@@ -14,16 +14,25 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import net.slvrprojects.hlog2.Hlog2Application
 import net.slvrprojects.hlog2.R
 import net.slvrprojects.hlog2.core.CaptureCore
 import net.slvrprojects.hlog2.ui.MainActivity
 
 /**
  * Keeps the process alive while the listener is running.
- * All capture logic itself lives in [CaptureCore].
+ * All capture logic itself lives in the injected [CaptureCore].
  */
 class CaptureService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val core: CaptureCore
+        get() = (application as Hlog2Application).container.captureCore
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -42,8 +51,9 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
-        CaptureCore.stop()
+        core.requestStop()
         releaseWakeLock()
+        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -60,18 +70,22 @@ class CaptureService : Service() {
             type,
         )
         acquireWakeLock()
-        if (!CaptureCore.start(this)) {
-            releaseWakeLock()
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+        serviceScope.launch {
+            if (!core.start()) {
+                releaseWakeLock()
+                ServiceCompat.stopForeground(this@CaptureService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
     private fun stopCapture() {
-        CaptureCore.stop()
-        releaseWakeLock()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        serviceScope.launch {
+            core.stop()
+            releaseWakeLock()
+            ServiceCompat.stopForeground(this@CaptureService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     private fun buildNotification() = NotificationCompat.Builder(this, CHANNEL_ID)

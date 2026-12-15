@@ -51,9 +51,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.slvrprojects.hlog2.R
 import net.slvrprojects.hlog2.core.CallsignLog
 import net.slvrprojects.hlog2.core.RecognitionCore
-import net.slvrprojects.hlog2.core.CaptureCore
-import net.slvrprojects.hlog2.service.CaptureService
-import net.slvrprojects.hlog2.service.RecognitionService
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,9 +59,9 @@ import java.util.TimeZone
 private const val TAG = "Hlog2"
 
 @Composable
-fun RecognitionScreen() {
+fun RecognitionScreen(viewModel: RecognitionViewModel) {
     val context = LocalContext.current
-    val state by RecognitionCore.ui.collectAsStateWithLifecycle()
+    val state by viewModel.ui.collectAsStateWithLifecycle()
     var permissionDenied by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -75,7 +72,7 @@ fun RecognitionScreen() {
         if (audioGranted) {
             permissionDenied = false
             Log.d(TAG, "RecognitionScreen: разрешение получено, запускаю сервис")
-            RecognitionService.start(context)
+            viewModel.start()
         } else {
             permissionDenied = true
             Log.d(TAG, "RecognitionScreen: разрешение на микрофон не выдано")
@@ -84,17 +81,13 @@ fun RecognitionScreen() {
 
     fun startRecognition() {
         Log.d(TAG, "RecognitionScreen: нажата кнопка Старт")
-        if (CaptureCore.ui.value.running) {
-            Log.d(TAG, "RecognitionScreen: остановка записи семплов перед распознаванием")
-            CaptureService.stop(context)
-        }
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
             Log.d(TAG, "RecognitionScreen: разрешение уже есть, запускаю сервис")
-            RecognitionService.start(context)
+            viewModel.start()
         } else {
             Log.d(TAG, "RecognitionScreen: запрашиваю разрешения")
             val permissions = buildList {
@@ -133,7 +126,7 @@ fun RecognitionScreen() {
                     onToggle = {
                         if (state.running) {
                             Log.d(TAG, "RecognitionScreen: нажата кнопка Стоп")
-                            RecognitionService.stop(context)
+                            viewModel.stop()
                         } else {
                             startRecognition()
                         }
@@ -151,7 +144,7 @@ fun RecognitionScreen() {
                         },
                         onDismiss = {
                             permissionDenied = false
-                            RecognitionCore.clearError()
+                            viewModel.clearError()
                         },
                     )
                 }
@@ -245,7 +238,7 @@ private fun RecognitionStatusCard(state: RecognitionCore.UiState) {
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${state.levelDb.toInt()} дБ",
+                    text = stringResource(R.string.label_db, state.levelDb.toInt()),
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -269,7 +262,8 @@ private fun RecognitionStatusCard(state: RecognitionCore.UiState) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${stringResource(R.string.label_noise)}: ${state.noiseFloorDb.toInt()} дБ" +
+                text = "${stringResource(R.string.label_noise)}: " +
+                    "${stringResource(R.string.label_db, state.noiseFloorDb.toInt())}" +
                     " • ${stringResource(R.string.recognition_label_segments)}: ${state.segmentsProcessed}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -392,7 +386,7 @@ private fun RecognitionMessageCard(text: String, onDismiss: () -> Unit) {
                 color = Color(0xFFFFD7D7),
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onDismiss) { Text("ОК") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_ok)) }
         }
     }
 }

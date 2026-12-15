@@ -6,6 +6,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import net.slvrprojects.hlog2.R
 import java.io.File
 import java.util.Locale
 
@@ -13,13 +14,14 @@ import java.util.Locale
 const val DATASET_EMAIL = "anton.gorozhankin@gmail.com"
 
 /** Shares a sample or a zip with any installed app (mail, messenger, cloud). */
-fun shareFile(context: Context, file: File, mimeType: String = "audio/wav", title: String = "Отправить") {
+fun shareFile(context: Context, file: File, mimeType: String = "audio/wav", title: String? = null) {
+    val chooserTitle = title ?: context.getString(R.string.share_title)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = mimeType
         putExtra(Intent.EXTRA_STREAM, uriFor(context, file))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, title))
+    context.startActivity(Intent.createChooser(intent, chooserTitle))
 }
 
 /**
@@ -35,8 +37,14 @@ fun emailFile(context: Context, file: File, mimeType: String = "audio/wav") {
     fun buildSend(): Intent = Intent(Intent.ACTION_SEND).apply {
         type = mimeType
         putExtra(Intent.EXTRA_EMAIL, arrayOf(DATASET_EMAIL))
-        putExtra(Intent.EXTRA_SUBJECT, "Hlog2: ${file.name}")
-        putExtra(Intent.EXTRA_TEXT, emailBody(file))
+        putExtra(
+            Intent.EXTRA_SUBJECT,
+            context.getString(R.string.email_subject, file.name),
+        )
+        putExtra(
+            Intent.EXTRA_TEXT,
+            context.getString(R.string.email_body, file.name, formatSize(context, file.length())),
+        )
         putExtra(Intent.EXTRA_STREAM, uriFor(context, file))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
@@ -53,7 +61,10 @@ fun emailFile(context: Context, file: File, mimeType: String = "audio/wav") {
                 val rest = mailPackages.drop(1)
                     .map { pkg -> buildSend().setPackage(pkg) }
                     .toTypedArray()
-                val chooser = Intent.createChooser(first, "Отправить по email")
+                val chooser = Intent.createChooser(
+                    first,
+                    context.getString(R.string.share_chooser_email),
+                )
                     .putExtra(Intent.EXTRA_INITIAL_INTENTS, rest)
                 context.startActivity(chooser)
             }
@@ -67,9 +78,11 @@ fun emailFile(context: Context, file: File, mimeType: String = "audio/wav") {
 
 private fun startGenericChooser(context: Context, intent: Intent) {
     try {
-        context.startActivity(Intent.createChooser(intent, "Отправить по email"))
+        context.startActivity(
+            Intent.createChooser(intent, context.getString(R.string.share_chooser_email)),
+        )
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "Нет приложения для отправки файла", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, R.string.share_no_app, Toast.LENGTH_LONG).show()
     }
 }
 
@@ -79,19 +92,10 @@ private fun mailPackages(context: Context): List<String> = context.packageManage
     .map { it.activityInfo.packageName }
     .distinct()
 
-private fun emailBody(file: File): String = buildString {
-    appendLine("Запись эфира из Hlog2 (для датасета).")
-    appendLine()
-    appendLine("Файл: ${file.name}")
-    appendLine("Размер: ${formatSize(file.length())}")
-    appendLine()
-    append("Время в имени файла указано в UTC.")
-}
-
-private fun formatSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes Б"
-    bytes < 1024 * 1024 -> String.format(Locale.US, "%.0f КБ", bytes / 1024.0)
-    else -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
+internal fun formatSize(context: Context, bytes: Long): String = when {
+    bytes < 1024 -> context.getString(R.string.size_bytes, bytes.toInt())
+    bytes < 1024 * 1024 -> context.getString(R.string.size_kb, bytes / 1024.0)
+    else -> context.getString(R.string.size_mb, bytes / (1024.0 * 1024.0))
 }
 
 private fun uriFor(context: Context, file: File) = FileProvider.getUriForFile(

@@ -34,6 +34,12 @@ class AudioEngine(
 
     data class Level(val rmsDb: Float, val peakDb: Float)
 
+    sealed interface Error {
+        data object PermissionDenied : Error
+        data object MicrophoneUnavailable : Error
+        data class ReadFailed(val code: Int) : Error
+    }
+
     @Volatile
     var onLevel: ((Level) -> Unit)? = null
 
@@ -49,7 +55,11 @@ class AudioEngine(
     var onSegment: ((SpeechSegmenter.Segment) -> Unit)? = null
 
     @Volatile
-    var onError: ((String) -> Unit)? = null
+    var onError: ((Error) -> Unit)? = null
+
+    @Volatile
+    var lastError: Error? = null
+        private set
 
     val ring = PcmRingBuffer(sampleRate * ringSeconds, sampleRate)
     val detector = BurstDetector(frameMs = frameMs)
@@ -84,7 +94,7 @@ class AudioEngine(
             PackageManager.PERMISSION_GRANTED
         ) {
             Log.e(TAG, "AudioEngine: RECORD_AUDIO permission missing")
-            onError?.invoke("Нет разрешения на использование микрофона")
+            fail(Error.PermissionDenied)
             return
         }
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -94,7 +104,6 @@ class AudioEngine(
         }
         sources += MediaRecorder.AudioSource.MIC
 
-        val lastError = "Микрофон недоступен"
         for (source in sources) {
             Log.d(TAG, "AudioEngine: trying source ${sourceName(source)} ($source)")
             val record = openRecorder(source)
@@ -104,6 +113,7 @@ class AudioEngine(
             }
             recorder = record
             sourceLabel = sourceName(source)
+            lastError = null
             running = true
             Log.i(TAG, "AudioEngine: recording started, source=$sourceLabel")
             thread = Thread(::loop, "hlog2-audio").apply {
@@ -113,7 +123,12 @@ class AudioEngine(
             return
         }
         Log.e(TAG, "AudioEngine: no audio source could be opened")
-        onError?.invoke(lastError)
+        fail(Error.MicrophoneUnavailable)
+    }
+
+    private fun fail(error: Error) {
+        lastError = error
+        onError?.invoke(error)
     }
 
     /**
@@ -209,7 +224,7 @@ class AudioEngine(
             if (read <= 0) {
                 if (read == AudioRecord.ERROR_INVALID_OPERATION || read == AudioRecord.ERROR_BAD_VALUE) {
                     Log.e(TAG, "AudioEngine: read failed with code $read")
-                    onError?.invoke("Ошибка чтения аудио (код $read)")
+                    fail(Error.ReadFailed(read))
                     break
                 }
                 continue

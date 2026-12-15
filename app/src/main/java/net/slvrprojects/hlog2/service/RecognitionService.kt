@@ -15,16 +15,25 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import net.slvrprojects.hlog2.Hlog2Application
 import net.slvrprojects.hlog2.R
 import net.slvrprojects.hlog2.core.RecognitionCore
 import net.slvrprojects.hlog2.ui.MainActivity
 
 /**
  * Keeps the process alive while the QSO recognition screen is listening.
- * All recognition logic itself lives in [RecognitionCore].
+ * All recognition logic itself lives in the injected [RecognitionCore].
  */
 class RecognitionService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val core: RecognitionCore
+        get() = (application as Hlog2Application).container.recognitionCore
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -47,8 +56,9 @@ class RecognitionService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "RecognitionService: onDestroy")
-        RecognitionCore.stop()
+        core.requestStop()
         releaseWakeLock()
+        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -66,20 +76,24 @@ class RecognitionService : Service() {
             type,
         )
         acquireWakeLock()
-        if (!RecognitionCore.start(this)) {
-            Log.e(TAG, "RecognitionService: RecognitionCore.start failed")
-            releaseWakeLock()
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+        serviceScope.launch {
+            if (!core.start()) {
+                Log.e(TAG, "RecognitionService: RecognitionCore.start failed")
+                releaseWakeLock()
+                ServiceCompat.stopForeground(this@RecognitionService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
     private fun stopRecognition() {
         Log.d(TAG, "RecognitionService: stopRecognition")
-        RecognitionCore.stop()
-        releaseWakeLock()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        serviceScope.launch {
+            core.stop()
+            releaseWakeLock()
+            ServiceCompat.stopForeground(this@RecognitionService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     private fun buildNotification() = NotificationCompat.Builder(this, CHANNEL_ID)

@@ -14,12 +14,54 @@
     <string name="action_delete">Удалить</string>
     <string name="action_share_all">Отправить все (zip)</string>
     <string name="action_refresh">Обновить</string>
+    <string name="action_ok">ОК</string>
+    <string name="action_cancel_upload">Отменить загрузку</string>
     <string name="upload_ok">Загружено на сервер: новых клипов %1$d</string>
     <string name="upload_duplicate">Файл уже загружен на сервер</string>
     <string name="upload_done">Файл загружен на сервер</string>
     <string name="upload_error">Ошибка загрузки: %1$s</string>
     <string name="upload_summary">Загрузка завершена: новых %1$d, уже были %2$d, ошибок %3$d</string>
     <string name="upload_in_progress">Загрузка…</string>
+    <string name="upload_cancelled">Загрузка отменена</string>
+    <string name="upload_error_not_configured">загрузка на сервер не настроена</string>
+    <string name="upload_error_file_not_found">файл не найден</string>
+    <string name="upload_error_only_wav">разрешены только файлы .wav</string>
+    <string name="upload_error_empty">файл пустой или повреждён</string>
+    <string name="upload_error_too_large">файл больше 64 МБ</string>
+    <string name="upload_error_corrupt">файл повреждён</string>
+    <string name="upload_error_read">не удалось прочитать файл</string>
+    <string name="upload_error_not_wav">файл не является WAV</string>
+    <string name="upload_error_wav_format">нужен WAV 16 кГц моно PCM16</string>
+    <string name="upload_error_https">нужно HTTPS-соединение</string>
+    <string name="upload_error_network">ошибка сети</string>
+    <string name="upload_error_access">нет доступа к серверу (HTTP %1$d)</string>
+    <string name="upload_error_http">сервер ответил HTTP %1$d</string>
+    <string name="upload_error_bad_response">некорректный ответ сервера</string>
+    <string name="upload_error_failed">ошибка загрузки</string>
+    <string name="upload_error_rejected">файл отклонён сервером</string>
+
+    <string name="share_title">Отправить</string>
+    <string name="share_chooser_email">Отправить по email</string>
+    <string name="share_no_app">Нет приложения для отправки файла</string>
+    <string name="listener_share_all_title">Отправить все семплы</string>
+    <string name="email_subject">Hlog2: %1$s</string>
+    <string name="email_body">Запись эфира из Hlog2 (для датасета).\n\nФайл: %1$s\nРазмер: %2$s\n\nВремя в имени файла указано в UTC.</string>
+    <string name="format_seconds">%1$.1f с</string>
+    <string name="size_bytes">%1$d Б</string>
+    <string name="size_kb">%1$.0f КБ</string>
+    <string name="size_mb">%1$.1f МБ</string>
+    <string name="kind_session">запись</string>
+    <string name="kind_auto">авто</string>
+    <string name="kind_manual">вручную</string>
+
+    <string name="error_low_space">Мало свободного места: нужно не меньше %1$d МБ (запись занимает около %2$d МБ в час)</string>
+    <string name="error_mic_permission">Нет разрешения на использование микрофона</string>
+    <string name="error_mic_unavailable">Микрофон недоступен</string>
+    <string name="error_audio_read">Ошибка чтения аудио (код %1$d)</string>
+    <string name="error_model_unknown">не удалось загрузить модель</string>
+    <string name="error_model">Ошибка модели: %1$s</string>
+    <string name="error_recognition">Ошибка распознавания: %1$s</string>
+    <string name="error_start_microphone">Не удалось запустить микрофон</string>
 
     <string name="record_hint">Запись идёт непрерывно: от «Старта» до «Стопа». Файлы сохраняются частями по 5 минут (~10 МБ) — так их удобнее отправлять.\n\nРасход: около 115 МБ в час.</string>
     <string name="label_parts">Сохранено частей</string>
@@ -39,6 +81,8 @@
     <string name="label_bursts">Пакетов речи</string>
     <string name="label_noise">Шумовой порог</string>
     <string name="label_level">Уровень</string>
+    <string name="label_db">%1$d дБ</string>
+    <string name="label_source">Источник: %1$s</string>
 
     <string name="notification_channel_name">Запись микрофона</string>
     <string name="notification_channel_desc">Слушатель эфира работает в фоне</string>

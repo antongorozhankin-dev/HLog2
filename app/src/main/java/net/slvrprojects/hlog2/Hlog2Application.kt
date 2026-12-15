@@ -5,6 +5,10 @@ import net.slvrprojects.crashstystics.CrashReporter
 import net.slvrprojects.crashstystics.CrashReporterConfig
 
 class Hlog2Application : Application() {
+
+    lateinit var container: AppContainer
+        private set
+
     override fun onCreate() {
         super.onCreate()
         val config = CrashReporterConfig.Builder()
@@ -16,5 +20,6 @@ class Hlog2Application : Application() {
             .debugLogging(BuildConfig.DEBUG)
             .build()
         CrashReporter.init(this, config)
+        container = AppContainer(this)
     }
 }
