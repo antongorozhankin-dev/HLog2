@@ -1,0 +1,64 @@
+# Gradle / Android / IDE
+.gradle/
+.kotlin/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+.idea/
+*.iml
+
+# Локальные секреты и параметры подписи — никогда не коммитятся
+local.properties
+keystore.properties
+.keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Сборочные артефакты и бинарники (APK/AAB выкладываются в Releases)
+*.apk
+*.aab
+*.idsig
+*.ap_
+*.dex
+*.class
+*.log
+wget-log
+
+# Внутренние заметки и документация по развёртыванию
+task.md
+/docs/
+/doc/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+/training/.venv/
+/.venv/
+
+# Датасет, внешние записи, чекпойнты и экспорт моделей
+/dataset/
+/external-qso/
+/runs/
+/export/
+/training/runs/
+*.wav
+*.mp3
+*.zip
+
+# Бинарники моделей: в репозитории остаются только runtime-ассеты приложения
+*.onnx
+*.ort
+*.pt
+*.pth
+*.ckpt
+*.tflite
+*.bin
+!app/src/main/assets/model/*
+!app/src/test/resources/*
+!app/src/androidTest/assets/clip_000037.pcm

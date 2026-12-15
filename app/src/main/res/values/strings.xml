@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hlog2</string>
+
+    <string name="status_running">Слушаю микрофон</string>
+    <string name="status_stopped">Остановлено</string>
+
+    <string name="action_start">Старт</string>
+    <string name="action_stop">Стоп</string>
+    <string name="action_share">Отправить</string>
+    <string name="action_email">Отправить по email</string>
+    <string name="action_upload">Загрузить на сервер</string>
+    <string name="action_upload_all">Загрузить все</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_share_all">Отправить все (zip)</string>
+    <string name="action_refresh">Обновить</string>
+    <string name="upload_ok">Загружено на сервер: новых клипов %1$d</string>
+    <string name="upload_duplicate">Файл уже загружен на сервер</string>
+    <string name="upload_done">Файл загружен на сервер</string>
+    <string name="upload_error">Ошибка загрузки: %1$s</string>
+    <string name="upload_summary">Загрузка завершена: новых %1$d, уже были %2$d, ошибок %3$d</string>
+    <string name="upload_in_progress">Загрузка…</string>
+
+    <string name="record_hint">Запись идёт непрерывно: от «Старта» до «Стопа». Файлы сохраняются частями по 5 минут (~10 МБ) — так их удобнее отправлять.\n\nРасход: около 115 МБ в час.</string>
+    <string name="label_parts">Сохранено частей</string>
+    <string name="memo_title">Перед началом</string>
+    <string name="memo_line_distance">Телефон в 10–20 см от динамика трансивера</string>
+    <string name="memo_line_volume">Громкость — как при обычном приёме</string>
+    <string name="memo_line_mic">Не закрывайте микрофон рукой или чехлом</string>
+    <string name="memo_dismiss">Понятно</string>
+    <string name="label_callsigns">Позывные</string>
+    <string name="label_no_callsigns">Пока ничего не распознано</string>
+    <string name="label_model_idle">Модель запустится вместе с прослушиванием</string>
+    <string name="label_model_loading">Модель загружается…</string>
+    <string name="label_model_ready">Модель распознавания активна</string>
+    <string name="label_model_error">Модель недоступна: %1$s</string>
+    <string name="label_samples">Семплы</string>
+    <string name="label_no_samples">Семплов пока нет</string>
+    <string name="label_bursts">Пакетов речи</string>
+    <string name="label_noise">Шумовой порог</string>
+    <string name="label_level">Уровень</string>
+
+    <string name="notification_channel_name">Запись микрофона</string>
+    <string name="notification_channel_desc">Слушатель эфира работает в фоне</string>
+    <string name="notification_title">Hlog2 слушает</string>
+    <string name="notification_text">Идёт захват с микрофона</string>
+
+    <string name="tab_recognition">Распознавание</string>
+    <string name="tab_samples">Запись семплов</string>
+    <string name="recognition_title">Распознавание QSO</string>
+    <string name="recognition_status_running">Распознавание идёт</string>
+    <string name="recognition_counter_title">Распознано позывных</string>
+    <string name="recognition_counter_hint">Счётчик текущего сеанса</string>
+    <string name="recognition_list_title">Список позывных</string>
+    <string name="recognition_no_callsigns">Пока ничего не распознано</string>
+    <string name="recognition_hint">Нажмите «Старт» и поднесите телефон к динамику трансивера. Распознанные позывные сохраняются в журнал callsigns.jsonl.</string>
+    <string name="recognition_permission_rationale">Без доступа к микрофону распознавание невозможно.</string>
+    <string name="recognition_label_segments">Сегментов обработано</string>
+    <string name="recognition_source">Источник: %1$s</string>
+    <string name="recognition_notification_channel_name">Распознавание QSO</string>
+    <string name="recognition_notification_channel_desc">Распознавание позывных работает в фоне</string>
+    <string name="recognition_notification_title">Hlog2 распознаёт</string>
+    <string name="recognition_notification_text">Идёт прослушивание для распознавания QSO</string>
+
+    <string name="permission_rationale">Без доступа к микрофону слушатель не сможет работать.</string>
+
+    <string name="action_info">О приложении</string>
+    <string name="action_back">Назад</string>
+    <string name="info_title">О приложении</string>
+    <string name="info_version">Версия %1$s (%2$d)</string>
+    <string name="info_special_thanks_title">Отдельное спасибо</string>
+    <string name="info_thanks_title">Спасибо</string>
+    <string name="info_thanks_intro">Тем, кто помогает проекту:</string>
+</resources>

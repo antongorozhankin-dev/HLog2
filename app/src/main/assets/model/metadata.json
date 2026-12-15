@@ -1,0 +1,131 @@
+{
+  "format": "hlog2-callsign",
+  "version": 1,
+  "tokens": [
+    "<blank>",
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y",
+    "Z",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "/"
+  ],
+  "blank_id": 0,
+  "subsampling": 8,
+  "input": {
+    "name": "features",
+    "layout": "batch, frames, n_mels",
+    "shape": [
+      1,
+      "frames",
+      80
+    ]
+  },
+  "output": {
+    "name": "logprobs",
+    "layout": "batch, out_frames, tokens",
+    "shape": [
+      1,
+      "frames / 8 (rounded up per conv stage)",
+      38
+    ]
+  },
+  "features": {
+    "sample_rate": 16000,
+    "n_fft": 400,
+    "hop_length": 160,
+    "win_length": 400,
+    "n_mels": 80,
+    "fmin": 300.0,
+    "fmax": 3000.0
+  },
+  "normalization": {
+    "kind": "per-utterance mean/std over time",
+    "std_unbiased": false,
+    "epsilon": 1e-05,
+    "log_epsilon": 1e-06,
+    "stft": {
+      "center": true,
+      "pad_mode": "reflect",
+      "window": "hann",
+      "mel_bank": "mel_bank.bin",
+      "window_file": "window.bin"
+    }
+  },
+  "model": {
+    "n_mels": 80,
+    "d_model": 144,
+    "num_layers": 4,
+    "num_heads": 4,
+    "ff_mult": 4,
+    "conv_kernel": 15,
+    "dropout": 0.1,
+    "max_positions": 2048,
+    "subsampling": 8
+  },
+  "quantized": true,
+  "opset": 17,
+  "checkpoint": "epochs/epoch2.pt",
+  "run": "runs/hard2",
+  "files": {
+    "model": "callsign.onnx",
+    "model_int8": "callsign_int8.onnx",
+    "model_ort": null
+  },
+  "verification": {
+    "float32": {
+      "max_abs_diff": 3.814697265625e-06,
+      "frame_agreement": 1.0,
+      "output_shape": [
+        1,
+        38,
+        38
+      ],
+      "dynamic_frames": {
+        "frames": 517,
+        "max_abs_diff": 3.814697265625e-06,
+        "frame_agreement": 1.0
+      }
+    },
+    "int8": {
+      "max_abs_diff": 0.4812126159667969,
+      "frame_agreement": 1.0,
+      "output_shape": [
+        1,
+        38,
+        38
+      ]
+    }
+  }
+}

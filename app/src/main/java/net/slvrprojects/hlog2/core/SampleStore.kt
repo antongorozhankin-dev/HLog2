@@ -1,0 +1,122 @@
+package net.slvrprojects.hlog2.core
+
+import android.content.Context
+import android.os.Build
+import net.slvrprojects.hlog2.audio.WavWriter
+import org.json.JSONObject
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Storage for recorded audio parts (WAV + JSON sidecar).
+ */
+class SampleStore(context: Context) {
+
+    enum class Kind(val tag: String) {
+        /** Continuous session part written by [SessionRecorder]. */
+        SESSION("r"),
+
+        /** Legacy: burst auto-saved by an older build. */
+        AUTO("a"),
+
+        /** Legacy: snapshot saved by an older build. */
+        MANUAL("m");
+
+        companion object {
+            fun fromTag(tag: String): Kind = entries.firstOrNull { it.tag == tag } ?: SESSION
+        }
+    }
+
+    data class SampleInfo(
+        val wav: File,
+        val startUtcMs: Long,
+        val durationMs: Long,
+        val kind: Kind,
+        val meta: JSONObject?,
+    ) {
+        val sizeBytes: Long get() = wav.length()
+        val sidecar: File get() = File(wav.parentFile, wav.nameWithoutExtension + ".json")
+    }
+
+    val dir: File = File(
+        context.getExternalFilesDir(null) ?: context.filesDir,
+        "samples",
+    ).apply { mkdirs() }
+
+    /** Short device tag in the file name so samples from different phones never collide. */
+    val deviceSlug: String = SampleNaming.deviceSlug(Build.MODEL)
+
+    /** Writes the JSON sidecar next to a finished WAV part. */
+    fun writeMetadata(
+        file: File,
+        startUtcMs: Long,
+        durationMs: Long,
+        kind: Kind,
+        extra: Map<String, Any> = emptyMap(),
+    ): JSONObject? = try {
+        val meta = JSONObject().apply {
+            put("app", "Hlog2")
+            put("startUtcMs", startUtcMs)
+            put("durationMs", durationMs)
+            put("sampleRate", AudioConstraints.SAMPLE_RATE)
+            put("kind", kind.tag)
+            put("createdUtcMs", System.currentTimeMillis())
+            put("deviceManufacturer", Build.MANUFACTURER)
+            put("deviceModel", Build.MODEL)
+            put("androidRelease", Build.VERSION.RELEASE)
+            extra.forEach { (key, value) -> put(key, value) }
+        }
+        File(dir, file.nameWithoutExtension + ".json")
+            .writeText(meta.toString(2), Charsets.UTF_8)
+        meta
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun list(): List<SampleInfo> = dir.listFiles()
+        ?.filter { it.isFile && it.extension == "wav" }
+        ?.sortedByDescending { it.name }
+        ?.map { file ->
+            val meta = readMeta(File(dir, file.nameWithoutExtension + ".json"))
+            val start = meta?.optLong("startUtcMs", 0L)?.takeIf { it > 0 }
+                ?: SampleNaming.stamp(file.name)?.let(SampleNaming::parseStamp)
+                ?: file.lastModified()
+            SampleInfo(
+                wav = file,
+                startUtcMs = start,
+                durationMs = WavWriter.durationMs(file, AudioConstraints.SAMPLE_RATE),
+                kind = Kind.fromTag(SampleNaming.kindTag(file.name).orEmpty()),
+                meta = meta,
+            )
+        }
+        ?: emptyList()
+
+    fun delete(sample: SampleInfo): Boolean {
+        val metaDeleted = sample.sidecar.delete()
+        return sample.wav.delete() || metaDeleted
+    }
+
+    fun zipAll(file: File): File? {
+        val files = dir.listFiles()?.filter { it.isFile } ?: return null
+        if (files.isEmpty()) return null
+        return try {
+            ZipOutputStream(file.outputStream().buffered()).use { zip ->
+                files.sortedBy { it.name }.forEach { entryFile ->
+                    zip.putNextEntry(ZipEntry(entryFile.name))
+                    entryFile.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            file
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readMeta(file: File): JSONObject? = try {
+        if (file.exists()) JSONObject(file.readText(Charsets.UTF_8)) else null
+    } catch (_: Throwable) {
+        null
+    }
+}
