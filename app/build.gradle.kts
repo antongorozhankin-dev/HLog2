@@ -42,8 +42,8 @@ android {
         applicationId = "net.slvrprojects.hlog2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.5.0"
+        versionCode = 10
+        versionName = "0.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -81,6 +81,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Локально debug и release подписываются одним ключом, чтобы
+            // отладочная сборка не конфликтовала с release при установке.
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             optimization {
                 enable = false
