@@ -11,13 +11,12 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
-/** Checks the latest published GitHub release and compares its version. */
+/** Checks the published version file and compares its version. */
 object ReleaseChecker {
 
     private const val REPO_OWNER = "antongorozhankin-dev"
     private const val REPO_NAME = "HLog2"
-    private const val LATEST_RELEASE_API =
-        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+    const val VERSION_FILE_URL = "https://prjhost.com/hlog2/version.json"
     const val RELEASES_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
 
     data class Release(
@@ -71,8 +70,9 @@ object ReleaseChecker {
 
     private suspend fun fetchLatestRelease(currentVersion: String): Release? {
         val request = Request.Builder()
-            .url(LATEST_RELEASE_API)
-            .header("Accept", "application/vnd.github+json")
+            .url(VERSION_FILE_URL)
+            .header("Accept", "application/json")
+            .header("Cache-Control", "no-cache")
             .header("User-Agent", "$REPO_NAME/${normalizeVersion(currentVersion)}")
             .get()
             .build()
@@ -96,16 +96,23 @@ object ReleaseChecker {
         }
     }
 
-    private fun parseRelease(body: String): Release? {
+    internal fun parseRelease(body: String): Release? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) return null
-        val tag = json.optString("tag_name").trim()
-        if (tag.isEmpty()) return null
-        val url = json.optString("html_url").trim().ifEmpty { RELEASES_URL }
-        val title = json.optString("name").trim().takeIf { it.isNotEmpty() }
+        val version = normalizeVersion(
+            json.optString("versionName").trim().ifEmpty { json.optString("tag_name").trim() },
+        )
+        if (version.isEmpty()) return null
+        val tag = json.optString("tagName").trim().ifEmpty { "v$version" }
+        val url = json.optString("url").trim()
+            .ifEmpty { json.optString("html_url").trim() }
+            .ifEmpty { RELEASES_URL }
+        val title = json.optString("title").trim()
+            .ifEmpty { json.optString("name").trim() }
+            .takeIf { it.isNotEmpty() }
         return Release(
             tagName = tag,
-            versionName = normalizeVersion(tag),
+            versionName = version,
             title = title,
             url = url,
         )

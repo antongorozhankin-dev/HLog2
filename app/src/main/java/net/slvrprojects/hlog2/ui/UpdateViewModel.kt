@@ -17,7 +17,7 @@ data class UpdateInfo(
     val release: ReleaseChecker.Release,
 )
 
-/** Checks GitHub Releases once per screen lifetime and exposes a newer release if found. */
+/** Checks the published version file once per screen lifetime and exposes a newer release if found. */
 class UpdateViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _update = MutableStateFlow<UpdateInfo?>(null)

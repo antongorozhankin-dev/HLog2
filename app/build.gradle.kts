@@ -1,9 +1,14 @@
 import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -31,6 +36,97 @@ fun javaString(value: String): String =
         .replace("\n", "\\n")
         .replace("\r", "") + "\""
 
+/** Generates `version.json` for the update checker and uploads it when configured. */
+abstract class PublishVersionFileTask : DefaultTask() {
+    @get:Input
+    abstract val versionName: Property<String>
+
+    @get:Input
+    abstract val versionCode: Property<Int>
+
+    @get:Input
+    abstract val releaseUrl: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val uploadHost: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val uploadRemotePath: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val askpassPath: Property<String>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    init {
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun publish() {
+        fun jsonString(value: String): String =
+            "\"" + value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "") + "\""
+
+        val name = versionName.get()
+        val code = versionCode.get()
+        val tag = if (name.startsWith("v")) name else "v$name"
+        val json = buildString {
+            appendLine("{")
+            appendLine("  \"versionName\": ${jsonString(name)},")
+            appendLine("  \"versionCode\": $code,")
+            appendLine("  \"tagName\": ${jsonString(tag)},")
+            appendLine("  \"title\": ${jsonString("Hlog2 $name")},")
+            appendLine("  \"url\": ${jsonString(releaseUrl.get())}")
+            appendLine("}")
+        }
+        val file = outputFile.get().asFile
+        file.parentFile?.mkdirs()
+        file.writeText(json, Charsets.UTF_8)
+
+        val host = uploadHost.orNull?.trim().orEmpty()
+        val remotePath = uploadRemotePath.orNull?.trim().orEmpty()
+        if (host.isEmpty() || remotePath.isEmpty()) {
+            logger.lifecycle(
+                "publishVersionFile: generated ${file.absolutePath}; " +
+                    "upload skipped (hlog2.version.upload.host / remotePath not set)",
+            )
+            return
+        }
+
+        val askpass = askpassPath.orNull?.trim().orEmpty()
+        val command = mutableListOf<String>()
+        if (askpass.isNotEmpty() && File(askpass).canExecute()) {
+            command += listOf("setsid", "-w")
+        }
+        command += listOf(
+            "scp", "-q", "-o", "ConnectTimeout=15",
+            file.absolutePath, "$host:$remotePath",
+        )
+        val processBuilder = ProcessBuilder(command).redirectErrorStream(true)
+        if (askpass.isNotEmpty()) {
+            processBuilder.environment()["SSH_ASKPASS"] = askpass
+            processBuilder.environment()["SSH_ASKPASS_REQUIRE"] = "force"
+        }
+        val process = processBuilder.start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val exitCode = process.waitFor()
+        if (exitCode != 0) {
+            throw GradleException(
+                "publishVersionFile: upload failed (exit $exitCode): ${output.trim()}",
+            )
+        }
+        logger.lifecycle("publishVersionFile: uploaded $remotePath to $host")
+    }
+}
+
 /** Generates `version.properties` asset from the Gradle version settings. */
 abstract class GenerateVersionFileTask : DefaultTask() {
     @get:Input
@@ -53,8 +149,8 @@ abstract class GenerateVersionFileTask : DefaultTask() {
     }
 }
 
-val appVersionCode = 18
-val appVersionName = "0.8.2"
+val appVersionCode = 19
+val appVersionName = "0.8.3"
 
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -167,6 +263,22 @@ val generateVersionFile = tasks.register<GenerateVersionFileTask>("generateVersi
     versionCode.set(appVersionCode)
 }
 
+val publishVersionFile = tasks.register<PublishVersionFileTask>("publishVersionFile") {
+    versionName.set(appVersionName)
+    versionCode.set(appVersionCode)
+    releaseUrl.set("https://github.com/antongorozhankin-dev/HLog2/releases/tag/v$appVersionName")
+    uploadHost.set(localValue("hlog2.version.upload.host", "HLOG2_VERSION_UPLOAD_HOST"))
+    uploadRemotePath.set(
+        localValue("hlog2.version.upload.remotePath", "HLOG2_VERSION_UPLOAD_REMOTE_PATH"),
+    )
+    askpassPath.set(localValue("hlog2.version.upload.askpass", "HLOG2_VERSION_UPLOAD_ASKPASS"))
+    outputFile.set(layout.buildDirectory.file("version/version.json"))
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy(publishVersionFile)
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(generateVersionFile) { it.outputDir }
@@ -193,6 +305,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
