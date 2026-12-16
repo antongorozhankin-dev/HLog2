@@ -117,6 +117,8 @@ class LabelerServerTest(unittest.TestCase):
         self.assertIn("Если не уверены — не жмите ничего", page)
         self.assertIn("Подсказка текущей модели", page)
         self.assertIn("Поле ввода не заполняется автоматически", page)
+        self.assertIn('id="modelHintCopy"', page)
+        self.assertIn("Скопировать подсказку в буфер обмена", page)
         self.assertTrue(headers["Content-Type"].startswith("text/html"))
 
     def test_state_contains_waveform(self) -> None:

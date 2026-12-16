@@ -115,12 +115,30 @@
     border-radius: 8px;
     background: #171e29;
   }
+  .model-hint .hint-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
   .model-hint .hint-label {
     font-size: 12px;
     letter-spacing: .03em;
     text-transform: uppercase;
     color: var(--blue);
   }
+  .model-hint .hint-copy {
+    padding: 4px 9px;
+    font-size: 12px;
+    line-height: 1.25;
+    background: transparent;
+    border-color: #3a4c66;
+    color: var(--blue);
+  }
+  .model-hint .hint-copy:hover { border-color: var(--blue); }
+  .model-hint .hint-copy.copied { border-color: var(--accent); color: var(--accent); }
+  .model-hint .hint-copy.failed { border-color: var(--error); color: var(--error); }
   .model-hint .hint-value {
     margin-top: 4px;
     font: 700 20px/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -282,7 +300,11 @@
       </div>
 
       <div class="model-hint" id="modelHint" hidden>
-        <div class="hint-label">Подсказка текущей модели — не метка</div>
+        <div class="hint-head">
+          <div class="hint-label">Подсказка текущей модели — не метка</div>
+          <button class="hint-copy" id="modelHintCopy" type="button" hidden
+                  title="Скопировать подсказку в буфер обмена">Скопировать</button>
+        </div>
         <div class="hint-value" id="modelHintValue"></div>
         <div class="hint-meta" id="modelHintMeta"></div>
         <div class="hint-note">Поле ввода не заполняется автоматически. Послушай клип и введи позывной сам — подсказка может ошибаться.</div>
@@ -365,6 +387,8 @@
   let state = null;
   let index = 0;
   let parseTimer = null;
+  let hintCopyText = '';
+  let hintCopyTimer = null;
 
   const fmtSeconds = (seconds) => {
     if (!isFinite(seconds) || seconds < 0) seconds = 0;
@@ -444,26 +468,69 @@
     });
   }
 
+  function resetHintCopyButton() {
+    clearTimeout(hintCopyTimer);
+    hintCopyTimer = null;
+    const button = $('modelHintCopy');
+    button.textContent = 'Скопировать';
+    button.classList.remove('copied', 'failed');
+  }
+
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        // Fall through to the legacy execCommand path.
+      }
+    }
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.top = '-1000px';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function renderModelHint(hint) {
     const box = $('modelHint');
+    const copyButton = $('modelHintCopy');
     if (!hint) {
       box.hidden = true;
       $('modelHintValue').textContent = '';
       $('modelHintMeta').textContent = '';
       box.classList.add('empty');
+      hintCopyText = '';
+      copyButton.hidden = true;
+      resetHintCopyButton();
       return;
     }
     box.hidden = false;
     const callsigns = (hint.callsigns && hint.callsigns.length)
-      ? hint.callsigns
-      : (hint.callsign ? String(hint.callsign).split(',').filter(Boolean) : []);
+      ? hint.callsigns.map((item) => String(item).trim()).filter(Boolean)
+      : (hint.callsign ? String(hint.callsign).split(',').map((item) => item.trim()).filter(Boolean) : []);
     if (callsigns.length) {
       $('modelHintValue').textContent = callsigns.join(' · ');
+      hintCopyText = callsigns.join(',');
+      copyButton.hidden = false;
       box.classList.remove('empty');
     } else {
       $('modelHintValue').textContent = 'модель не выделила позывной';
+      hintCopyText = '';
+      copyButton.hidden = true;
       box.classList.add('empty');
     }
+    resetHintCopyButton();
     const meta = [];
     if (typeof hint.confidence === 'number' && isFinite(hint.confidence)) {
       meta.push(`уверенность ${Math.round(hint.confidence * 100)}%`);
@@ -471,6 +538,20 @@
     if (hint.raw) meta.push(`сырой выход: ${hint.raw}`);
     $('modelHintMeta').textContent = meta.join(' · ');
   }
+
+  $('modelHintCopy').addEventListener('click', async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!hintCopyText) return;
+    const button = $('modelHintCopy');
+    const ok = await copyText(hintCopyText);
+    clearTimeout(hintCopyTimer);
+    button.textContent = ok ? 'Скопировано' : 'Не удалось';
+    button.classList.toggle('copied', ok);
+    button.classList.toggle('failed', !ok);
+    hintCopyTimer = setTimeout(() => resetHintCopyButton(), 1500);
+    button.blur();
+  });
 
   function renderClip(clip) {
     if (!clip) {
