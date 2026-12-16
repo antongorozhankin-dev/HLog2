@@ -115,6 +115,8 @@ class LabelerServerTest(unittest.TestCase):
         page = body.decode("utf-8")
         self.assertIn("разметка", page)
         self.assertIn("Если не уверены — не жмите ничего", page)
+        self.assertIn("Подсказка текущей модели", page)
+        self.assertIn("Поле ввода не заполняется автоматически", page)
         self.assertTrue(headers["Content-Type"].startswith("text/html"))
 
     def test_state_contains_waveform(self) -> None:
@@ -126,6 +128,52 @@ class LabelerServerTest(unittest.TestCase):
         self.assertTrue(payload["clip"]["waveform"])
         self.assertEqual(payload["counts"]["total"], 2)
         self.assertEqual(payload["counts"]["remaining"], 2)
+
+    def test_model_hint_is_suggestion_only(self) -> None:
+        prepare.write_jsonl_atomic(
+            self.dataset / labeler.HINTS_FILE,
+            [
+                {
+                    "id": 1,
+                    "callsign": "R2ZIH",
+                    "callsigns": ["R2ZIH"],
+                    "raw": "R2ZIHX",
+                    "confidence": 0.75,
+                },
+                {"id": 2, "callsigns": ["", " UT7FA "], "confidence": None},
+                {"id": "bad", "callsign": "X"},
+            ],
+        )
+        self.state.reload()
+
+        _, body, _ = self._get("/api/state?i=0")
+        clip = json.loads(body)["clip"]
+        self.assertEqual(clip["callsign"], "")
+        self.assertEqual(clip["status"], "")
+        self.assertEqual(
+            clip["hint"],
+            {
+                "callsign": "R2ZIH",
+                "callsigns": ["R2ZIH"],
+                "raw": "R2ZIHX",
+                "confidence": 0.75,
+            },
+        )
+
+        _, body, _ = self._get("/api/state?i=1")
+        hint = json.loads(body)["clip"]["hint"]
+        self.assertEqual(hint["callsigns"], ["UT7FA"])
+        self.assertIsNone(hint["confidence"])
+
+        self._post(
+            "/api/label", {"i": 0, "status": "labeled", "callsign": "UT7FA"}
+        )
+        rows = prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
+        self.assertEqual(rows[0]["callsign"], "UT7FA")
+        self.assertEqual(rows[0]["callsigns"], ["UT7FA"])
+        self.assertNotIn("hint", rows[0])
+        self.assertNotIn("modelSuggestion", rows[0])
+        self.assertNotIn("R2ZIH", json.dumps(rows[0], ensure_ascii=False))
 
     def test_state_clamps_index(self) -> None:
         _, body, _ = self._get("/api/state?i=99")

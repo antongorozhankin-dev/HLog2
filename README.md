@@ -192,7 +192,15 @@ training/.venv/bin/python -m training.hlog2train train \
     --workers 2 --patience 30 --device auto
 training/.venv/bin/python -m training.hlog2train export \
     --run runs/exp1 --out export/callsign --quantize --verify
+training/.venv/bin/python -m training.hlog2train hints \
+    --dataset dataset --export export/callsign
 ```
+
+Команда `hints` прогоняет локальную модель по клипам датасета и пишет
+`dataset/hints.jsonl` — подсказки для веб-разметчика. Это только
+предложения модели: поле ввода они не заполняют, в `manifest.jsonl` не
+попадают и в обучение идут лишь позывные, подтверждённые человеком. Сама
+модель при этом остаётся локально и на сервер разметчика не выкладывается.
 
 Тесты:
 

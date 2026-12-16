@@ -24,6 +24,7 @@ WAVEFORM_BUCKETS = 260
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 UPLOAD_CHUNK = 256 * 1024
 UPLOAD_SUFFIXES = (".wav",)
+HINTS_FILE = "hints.jsonl"
 _MAX_UPLOAD_NAME = 180
 _UPLOAD_NAME = re.compile(r"^[^\x00-\x1f\x7f/\\]+\.wav$", re.IGNORECASE)
 _UPLOAD_CONTENT_TYPES = {
@@ -75,6 +76,37 @@ class LabelerState:
             for row in prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
             if "id" in row
         }
+        self.hints: dict[int, dict] = self._load_hints()
+
+    def _load_hints(self) -> dict[int, dict]:
+        """Loads optional model suggestions. Hints never become labels."""
+        hints: dict[int, dict] = {}
+        for row in prepare.read_jsonl(self.dataset / HINTS_FILE):
+            if "id" not in row:
+                continue
+            try:
+                cid = int(row["id"])
+            except (TypeError, ValueError):
+                continue
+            callsigns = row.get("callsigns")
+            if not isinstance(callsigns, list):
+                callsigns = []
+            callsigns = [
+                str(item).strip() for item in callsigns if str(item).strip()
+            ]
+            callsign = str(row.get("callsign") or ",".join(callsigns)).strip()
+            confidence = row.get("confidence")
+            try:
+                confidence = float(confidence) if confidence is not None else None
+            except (TypeError, ValueError):
+                confidence = None
+            hints[cid] = {
+                "callsign": callsign,
+                "callsigns": callsigns,
+                "raw": str(row.get("raw") or ""),
+                "confidence": confidence,
+            }
+        return hints
 
     def reload(self) -> None:
         """Re-reads candidates and labels after new recordings were imported."""
@@ -92,6 +124,7 @@ class LabelerState:
                 for row in prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
                 if "id" in row
             }
+            self.hints = self._load_hints()
             self.waveforms = {}
 
     def add_upload(self, path: Path) -> dict:
@@ -193,6 +226,7 @@ class LabelerState:
                 "callsign": label.get("callsign", ""),
                 "callsigns": label.get("callsigns", []),
                 "tokens": label.get("tokens", []),
+                "hint": self.hints.get(cid),
                 "waveform": self._waveform(cid, candidate),
             },
             "recent": self.recent(),

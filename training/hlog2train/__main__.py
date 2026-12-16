@@ -85,6 +85,16 @@ def build_parser() -> argparse.ArgumentParser:
     infer.add_argument("--checkpoint", default="best.pt")
     infer.add_argument("--quantize", action="store_true", help="использовать int8-модель")
 
+    hints = commands.add_parser(
+        "hints",
+        help="сгенерировать подсказки модели для веб-разметчика",
+    )
+    hints.add_argument("--dataset", default=str(DEFAULT_DATASET))
+    hints.add_argument("--export", default=str(REPO_ROOT / "export" / "callsign"))
+    hints.add_argument("--out", default="", help="файл hints.jsonl (по умолчанию в датасете)")
+    hints.add_argument("--quantize", action="store_true")
+    hints.add_argument("--limit", type=int, default=0)
+
     return parser
 
 
@@ -288,6 +298,21 @@ def command_infer(args) -> int:
     return 0
 
 
+def command_hints(args) -> int:
+    from .hints import generate_hints
+
+    out = Path(args.out).expanduser() if args.out else None
+    result = generate_hints(
+        Path(args.dataset),
+        Path(args.export),
+        out=out,
+        quantized=args.quantize,
+        limit=args.limit,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -296,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
         "train": command_train,
         "export": command_export,
         "infer": command_infer,
+        "hints": command_hints,
     }
     try:
         return handlers[args.command](args)

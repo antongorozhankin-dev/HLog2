@@ -108,6 +108,29 @@
   button.ghost { background: transparent; }
   button.warn { color: var(--warn); }
   #play { min-width: 108px; }
+  .model-hint {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px dashed #3a4c66;
+    border-radius: 8px;
+    background: #171e29;
+  }
+  .model-hint .hint-label {
+    font-size: 12px;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: var(--blue);
+  }
+  .model-hint .hint-value {
+    margin-top: 4px;
+    font: 700 20px/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: .05em;
+    color: var(--text);
+    word-break: break-word;
+  }
+  .model-hint.empty .hint-value { color: var(--muted); font-weight: 500; font-size: 14px; }
+  .model-hint .hint-meta { margin-top: 4px; font-size: 12px; color: var(--muted); word-break: break-word; }
+  .model-hint .hint-note { margin-top: 5px; font-size: 12.5px; color: var(--warn); }
   input[type=text] {
     width: 100%;
     font: 600 24px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -256,6 +279,13 @@
           <option value="0.5">0.5×</option>
         </select>
         <label class="small muted"><input type="checkbox" id="autoplay" checked> автовоспроизведение</label>
+      </div>
+
+      <div class="model-hint" id="modelHint" hidden>
+        <div class="hint-label">Подсказка текущей модели — не метка</div>
+        <div class="hint-value" id="modelHintValue"></div>
+        <div class="hint-meta" id="modelHintMeta"></div>
+        <div class="hint-note">Поле ввода не заполняется автоматически. Послушай клип и введи позывной сам — подсказка может ошибаться.</div>
       </div>
 
       <input type="text" id="callsign" autocomplete="off" autocapitalize="characters"
@@ -414,12 +444,41 @@
     });
   }
 
+  function renderModelHint(hint) {
+    const box = $('modelHint');
+    if (!hint) {
+      box.hidden = true;
+      $('modelHintValue').textContent = '';
+      $('modelHintMeta').textContent = '';
+      box.classList.add('empty');
+      return;
+    }
+    box.hidden = false;
+    const callsigns = (hint.callsigns && hint.callsigns.length)
+      ? hint.callsigns
+      : (hint.callsign ? String(hint.callsign).split(',').filter(Boolean) : []);
+    if (callsigns.length) {
+      $('modelHintValue').textContent = callsigns.join(' · ');
+      box.classList.remove('empty');
+    } else {
+      $('modelHintValue').textContent = 'модель не выделила позывной';
+      box.classList.add('empty');
+    }
+    const meta = [];
+    if (typeof hint.confidence === 'number' && isFinite(hint.confidence)) {
+      meta.push(`уверенность ${Math.round(hint.confidence * 100)}%`);
+    }
+    if (hint.raw) meta.push(`сырой выход: ${hint.raw}`);
+    $('modelHintMeta').textContent = meta.join(' · ');
+  }
+
   function renderClip(clip) {
     if (!clip) {
       $('source').textContent = 'клипов пока нет';
       $('timing').textContent = 'Загрузите WAV в карточке «Добавить записи».';
       $('statusBadge').hidden = true;
       renderWaveform([], 0);
+      renderModelHint(null);
       input.value = '';
       renderTokens([]);
       $('parseHint').textContent = '';
@@ -446,6 +505,7 @@
     }
 
     renderWaveform(clip.waveform, clip.durationMs);
+    renderModelHint(clip.hint || null);
     input.value = clip.callsign || '';
     renderTokens(clip.tokens || []);
     $('parseHint').textContent = '';

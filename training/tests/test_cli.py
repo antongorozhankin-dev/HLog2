@@ -28,6 +28,15 @@ class ParserTest(unittest.TestCase):
         args = build_parser().parse_args(["infer", "a.wav", "b.wav", "--run", "runs/x"])
         self.assertEqual(args.wav, ["a.wav", "b.wav"])
 
+    def test_hints_options(self) -> None:
+        args = build_parser().parse_args(
+            ["hints", "--dataset", "d", "--export", "e", "--quantize", "--limit", "5"]
+        )
+        self.assertEqual(args.dataset, "d")
+        self.assertEqual(args.export, "e")
+        self.assertTrue(args.quantize)
+        self.assertEqual(args.limit, 5)
+
     def test_init_from_and_include_noise(self) -> None:
         args = build_parser().parse_args(
             ["train", "--init-from", "runs/a/best.pt", "--include-noise"]
