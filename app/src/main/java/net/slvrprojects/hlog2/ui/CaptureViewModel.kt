@@ -21,6 +21,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.slvrprojects.hlog2.core.CaptureCore
+import net.slvrprojects.hlog2.core.LocalSampleServer
 import net.slvrprojects.hlog2.core.RecognitionCore
 import net.slvrprojects.hlog2.core.SampleStore
 import net.slvrprojects.hlog2.core.ServerUpload
@@ -46,9 +47,11 @@ class CaptureViewModel(
     private val app: Application,
     private val core: CaptureCore,
     private val recognitionCore: RecognitionCore,
+    private val localSampleServer: LocalSampleServer,
 ) : ViewModel() {
 
     val ui: StateFlow<CaptureCore.UiState> = core.ui
+    val exportStatus: StateFlow<LocalSampleServer.Status> = localSampleServer.status
 
     private val _samples = MutableStateFlow<List<SampleStore.SampleInfo>>(emptyList())
     val samples: StateFlow<List<SampleStore.SampleInfo>> = _samples.asStateFlow()
@@ -255,6 +258,17 @@ class CaptureViewModel(
         _uploads.update { it - name }
         job?.cancel()
         _events.tryEmit(CaptureUiEvent.UploadCancelled(name))
+    }
+
+    fun startPcExport() = localSampleServer.start()
+
+    fun stopPcExport() = localSampleServer.stop()
+
+    fun refreshPcExportAddress() = localSampleServer.refreshAddresses()
+
+    override fun onCleared() {
+        localSampleServer.stop()
+        super.onCleared()
     }
 
     private fun elapsedMs(startedNanos: Long): Long =

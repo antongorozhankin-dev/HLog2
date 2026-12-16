@@ -23,6 +23,7 @@ class Hlog2ViewModelFactory(
                 app,
                 container.captureCore,
                 container.recognitionCore,
+                container.localSampleServer,
             )
 
             modelClass.isAssignableFrom(UpdateViewModel::class.java) -> UpdateViewModel(app)

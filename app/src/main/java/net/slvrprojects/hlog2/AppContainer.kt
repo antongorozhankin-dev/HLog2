@@ -2,6 +2,7 @@ package net.slvrprojects.hlog2
 
 import android.app.Application
 import net.slvrprojects.hlog2.core.CallsignLog
+import net.slvrprojects.hlog2.core.LocalSampleServer
 import net.slvrprojects.hlog2.core.CaptureCore
 import net.slvrprojects.hlog2.core.RecognitionCore
 import net.slvrprojects.hlog2.core.SampleStore
@@ -19,6 +20,7 @@ class AppContainer(application: Application) {
 
     val settings = Settings(appContext)
     val sampleStore = SampleStore(appContext)
+    val localSampleServer = LocalSampleServer(sampleStore.dir)
     val callsignLog = CallsignLog(appContext)
     val captureCore = CaptureCore(appContext, sampleStore, settings)
     val recognitionCore = RecognitionCore(appContext, callsignLog)

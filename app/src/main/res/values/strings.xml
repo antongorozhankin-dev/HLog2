@@ -40,6 +40,19 @@
     <string name="upload_error_failed">ошибка загрузки</string>
     <string name="upload_error_rejected">файл отклонён сервером</string>
 
+    <string name="pc_export_title">Передача на ПК без интернета</string>
+    <string name="pc_export_hint">Подключи телефон и компьютер к одной Wi‑Fi сети, включи точку доступа телефона или USB‑модем. Затем открой адрес ниже в браузере на ПК — интернет не нужен.</string>
+    <string name="pc_export_start">Открыть доступ к семплам</string>
+    <string name="pc_export_stop">Остановить</string>
+    <string name="pc_export_refresh">Обновить адрес</string>
+    <string name="pc_export_running">Доступ открыт. Открой в браузере на ПК:</string>
+    <string name="pc_export_no_address">Локальная сеть не найдена. Подключи Wi‑Fi, включи точку доступа или USB‑модем и нажми «Обновить адрес».</string>
+    <string name="pc_export_keep_open">Держи приложение открытым до окончания передачи. На странице можно скачать отдельные WAV/JSON или все семплы одним ZIP.</string>
+    <string name="pc_export_copy">Скопировать адрес</string>
+    <string name="pc_export_copied">Адрес скопирован</string>
+    <string name="pc_export_error">Не удалось открыть доступ: %1$s</string>
+    <string name="pc_export_permission_denied">Нужно разрешение «Устройства поблизости» для доступа к локальной сети.</string>
+
     <string name="share_title">Отправить</string>
     <string name="share_chooser_email">Отправить по email</string>
     <string name="share_no_app">Нет приложения для отправки файла</string>

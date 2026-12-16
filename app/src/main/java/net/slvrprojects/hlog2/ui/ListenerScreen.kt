@@ -1,6 +1,8 @@
 package net.slvrprojects.hlog2.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +62,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.slvrprojects.hlog2.R
 import net.slvrprojects.hlog2.core.CaptureCore
+import net.slvrprojects.hlog2.core.LocalSampleServer
 import net.slvrprojects.hlog2.core.SampleStore
 import net.slvrprojects.hlog2.core.ServerUpload
 import java.text.SimpleDateFormat
@@ -70,7 +75,9 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
     val samples by viewModel.samples.collectAsStateWithLifecycle()
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
+    val exportStatus by viewModel.exportStatus.collectAsStateWithLifecycle()
     var permissionDenied by remember { mutableStateOf(false) }
+    var localExportPermissionDenied by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -114,6 +121,17 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
         }
     }
 
+    val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            localExportPermissionDenied = false
+            viewModel.startPcExport()
+        } else {
+            localExportPermissionDenied = true
+        }
+    }
+
     fun startCapture() {
         val granted = ContextCompat.checkSelfPermission(
             context,
@@ -130,6 +148,23 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
             }
             permissionLauncher.launch(permissions.toTypedArray())
         }
+    }
+
+    fun startPcExport() {
+        // Android 17+ blocks local network access (including accepting incoming
+        // connections) unless this runtime permission is granted.
+        if (Build.VERSION.SDK_INT >= 37) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_LOCAL_NETWORK,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                return
+            }
+        }
+        localExportPermissionDenied = false
+        viewModel.startPcExport()
     }
 
     fun shareAll() {
@@ -208,6 +243,16 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
                 onUploadAll = viewModel::uploadAll,
                 onShareAll = ::shareAll,
                 onRefresh = viewModel::refreshSamples,
+            )
+        }
+
+        item {
+            PcExportCard(
+                status = exportStatus,
+                permissionDenied = localExportPermissionDenied,
+                onStart = ::startPcExport,
+                onStop = viewModel::stopPcExport,
+                onRefresh = viewModel::refreshPcExportAddress,
             )
         }
 
@@ -525,6 +570,119 @@ private fun SamplesHeader(
             }
             TextButton(onClick = onShareAll, enabled = count > 0) {
                 Text(stringResource(R.string.action_share_all))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PcExportCard(
+    status: LocalSampleServer.Status,
+    permissionDenied: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val context = LocalContext.current
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.pc_export_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.pc_export_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (!status.running) {
+                Button(onClick = onStart) {
+                    Text(stringResource(R.string.pc_export_start))
+                }
+                if (permissionDenied) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.pc_export_permission_denied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (!status.error.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.pc_export_error, status.error.orEmpty()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.pc_export_running),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                if (status.urls.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.pc_export_no_address),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            status.urls.forEach { url ->
+                                Text(
+                                    text = url,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (status.urls.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(
+                                    Context.CLIPBOARD_SERVICE,
+                                ) as ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        context.getString(R.string.app_name),
+                                        status.urls.first(),
+                                    ),
+                                )
+                                Toast.makeText(
+                                    context,
+                                    R.string.pc_export_copied,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        ) {
+                            Text(stringResource(R.string.pc_export_copy))
+                        }
+                    } else {
+                        TextButton(onClick = onRefresh) {
+                            Text(stringResource(R.string.pc_export_refresh))
+                        }
+                    }
+                    TextButton(onClick = onStop) {
+                        Text(stringResource(R.string.pc_export_stop))
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.pc_export_keep_open),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
