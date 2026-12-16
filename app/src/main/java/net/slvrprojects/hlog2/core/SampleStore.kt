@@ -36,6 +36,7 @@ class SampleStore(context: Context) {
         val meta: JSONObject?,
     ) {
         val sizeBytes: Long get() = wav.length()
+        val uploaded: Boolean get() = meta?.optBoolean("uploaded", false) == true
         val sidecar: File get() = File(wav.parentFile, wav.nameWithoutExtension + ".json")
     }
 
@@ -91,6 +92,30 @@ class SampleStore(context: Context) {
             )
         }
         ?: emptyList()
+
+    /** Marks [wav] as uploaded on the labeler server in its JSON sidecar. */
+    fun markUploaded(wav: File): Boolean {
+        if (!wav.isFile) return false
+        return try {
+            val metaFile = File(dir, wav.nameWithoutExtension + ".json")
+            val meta = readMeta(metaFile) ?: JSONObject().apply {
+                put("app", "Hlog2")
+                put(
+                    "startUtcMs",
+                    SampleNaming.stamp(wav.name)?.let(SampleNaming::parseStamp) ?: wav.lastModified(),
+                )
+                put("durationMs", WavWriter.durationMs(wav, AudioConstraints.SAMPLE_RATE))
+                put("kind", SampleNaming.kindTag(wav.name) ?: Kind.SESSION.tag)
+                put("createdUtcMs", wav.lastModified())
+            }
+            meta.put("uploaded", true)
+            meta.put("uploadedUtcMs", System.currentTimeMillis())
+            metaFile.writeText(meta.toString(2), Charsets.UTF_8)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     fun delete(sample: SampleInfo): Boolean {
         val metaDeleted = sample.sidecar.delete()

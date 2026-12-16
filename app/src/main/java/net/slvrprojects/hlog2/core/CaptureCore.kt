@@ -125,6 +125,13 @@ class CaptureCore(
         }
     }
 
+    fun markSampleUploaded(info: SampleStore.SampleInfo) {
+        scope.launch(ioDispatcher) {
+            store.markUploaded(info.wav)
+            events.send(Event.SamplesChanged)
+        }
+    }
+
     suspend fun exportAllSamples(target: File): File? =
         withContext(ioDispatcher) { store.zipAll(target) }
 

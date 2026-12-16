@@ -203,6 +203,7 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
         item {
             SamplesHeader(
                 count = samples.size,
+                uploadableCount = samples.count { !it.uploaded },
                 uploading = uploads.isNotEmpty(),
                 onUploadAll = viewModel::uploadAll,
                 onShareAll = ::shareAll,
@@ -496,6 +497,7 @@ private fun MessageCard(text: String, onDismiss: () -> Unit) {
 @Composable
 private fun SamplesHeader(
     count: Int,
+    uploadableCount: Int,
     uploading: Boolean,
     onUploadAll: () -> Unit,
     onShareAll: () -> Unit,
@@ -514,7 +516,7 @@ private fun SamplesHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            TextButton(onClick = onUploadAll, enabled = count > 0 && !uploading) {
+            TextButton(onClick = onUploadAll, enabled = uploadableCount > 0 && !uploading) {
                 Text(
                     stringResource(
                         if (uploading) R.string.upload_in_progress else R.string.action_upload_all,
@@ -556,6 +558,14 @@ private fun SampleRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (info.uploaded) {
+                    Text(
+                        text = stringResource(R.string.sample_uploaded),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF6FD3A0),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
             IconButton(
                 onClick = if (uploading) onCancelUpload else onUpload,

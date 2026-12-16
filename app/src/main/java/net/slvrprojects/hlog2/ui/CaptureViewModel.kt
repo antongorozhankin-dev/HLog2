@@ -135,6 +135,7 @@ class CaptureViewModel(
             }
             val durationMs = elapsedMs(startedAt)
             if (result.ok) {
+                core.markSampleUploaded(sample)
                 UploadTelemetry.succeeded(
                     sample.wav,
                     result,
@@ -156,7 +157,7 @@ class CaptureViewModel(
     }
 
     fun uploadAll() {
-        val items = _samples.value
+        val items = _samples.value.filterNot { it.uploaded }
         if (items.isEmpty() || activeJobs.isNotEmpty() || uploadAllJob?.isActive == true) return
         uploadAllJob = viewModelScope.launch {
             val allStartedAt = System.nanoTime()
@@ -187,6 +188,7 @@ class CaptureViewModel(
                             } else if (result.duplicates > 0) {
                                 duplicates++
                             }
+                            core.markSampleUploaded(sample)
                             UploadTelemetry.succeeded(
                                 sample.wav,
                                 result,
