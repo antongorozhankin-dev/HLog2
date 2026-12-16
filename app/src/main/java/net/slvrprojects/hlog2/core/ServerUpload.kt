@@ -69,7 +69,7 @@ object ServerUpload {
         data class Access(val code: Int) : Error
         data class Http(val code: Int, val detail: String?) : Error
         data class Rejected(val detail: String?) : Error
-        data class Network(val detail: String?) : Error
+        data class Network(val detail: String?, val cause: Throwable? = null) : Error
     }
 
     data class Result(
@@ -212,6 +212,7 @@ object ServerUpload {
                         Result(
                             error = Error.Network(
                                 e.message?.takeIf { it.isNotBlank() },
+                                e,
                             ),
                         ),
                     )
@@ -227,6 +228,7 @@ object ServerUpload {
                         Result(
                             error = Error.Network(
                                 e.message?.takeIf { it.isNotBlank() },
+                                e,
                             ),
                         )
                     }

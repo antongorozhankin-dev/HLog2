@@ -24,6 +24,7 @@ import net.slvrprojects.hlog2.core.CaptureCore
 import net.slvrprojects.hlog2.core.RecognitionCore
 import net.slvrprojects.hlog2.core.SampleStore
 import net.slvrprojects.hlog2.core.ServerUpload
+import net.slvrprojects.hlog2.core.UploadTelemetry
 import net.slvrprojects.hlog2.service.CaptureService
 import net.slvrprojects.hlog2.service.RecognitionService
 import java.io.File
@@ -108,21 +109,45 @@ class CaptureViewModel(
         if (activeJobs.containsKey(name) || uploadAllJob?.isActive == true) return
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _uploads.update { it + (name to 0f) }
+            val startedAt = System.nanoTime()
+            UploadTelemetry.started(sample.wav, UploadTelemetry.MODE_SINGLE)
             val result = try {
                 ServerUpload.upload(sample.wav) { progress ->
                     _uploads.update { it + (name to progress) }
                 }
             } catch (cancel: CancellationException) {
+                UploadTelemetry.cancelled(
+                    name,
+                    UploadTelemetry.MODE_SINGLE,
+                    elapsedMs(startedAt),
+                )
                 throw cancel
             } catch (error: Throwable) {
                 ServerUpload.Result(
                     error = ServerUpload.Error.Network(
                         error.message?.takeIf { it.isNotBlank() },
+                        error,
                     ),
                 )
             } finally {
                 _uploads.update { it - name }
                 activeJobs.remove(name)
+            }
+            val durationMs = elapsedMs(startedAt)
+            if (result.ok) {
+                UploadTelemetry.succeeded(
+                    sample.wav,
+                    result,
+                    UploadTelemetry.MODE_SINGLE,
+                    durationMs,
+                )
+            } else {
+                UploadTelemetry.failed(
+                    sample.wav,
+                    result.error,
+                    UploadTelemetry.MODE_SINGLE,
+                    durationMs,
+                )
             }
             _events.emit(CaptureUiEvent.UploadFinished(result))
         }
@@ -134,6 +159,8 @@ class CaptureViewModel(
         val items = _samples.value
         if (items.isEmpty() || activeJobs.isNotEmpty() || uploadAllJob?.isActive == true) return
         uploadAllJob = viewModelScope.launch {
+            val allStartedAt = System.nanoTime()
+            UploadTelemetry.allStarted(items.size, items.sumOf { it.wav.length() })
             var added = 0
             var duplicates = 0
             var failed = 0
@@ -143,6 +170,8 @@ class CaptureViewModel(
                     val name = sample.wav.name
                     if (activeJobs.containsKey(name)) continue
                     _uploads.update { it + (name to 0f) }
+                    val startedAt = System.nanoTime()
+                    UploadTelemetry.started(sample.wav, UploadTelemetry.MODE_ALL)
                     val deferred = async {
                         ServerUpload.upload(sample.wav) { progress ->
                             _uploads.update { it + (name to progress) }
@@ -151,18 +180,47 @@ class CaptureViewModel(
                     activeJobs[name] = deferred
                     try {
                         val result = deferred.await()
+                        val durationMs = elapsedMs(startedAt)
                         if (result.ok) {
-                            if (result.imported > 0) added++ else if (result.duplicates > 0) duplicates++
+                            if (result.imported > 0) {
+                                added++
+                            } else if (result.duplicates > 0) {
+                                duplicates++
+                            }
+                            UploadTelemetry.succeeded(
+                                sample.wav,
+                                result,
+                                UploadTelemetry.MODE_ALL,
+                                durationMs,
+                            )
                         } else {
                             failed++
                             lastError = result.error
+                            UploadTelemetry.failed(
+                                sample.wav,
+                                result.error,
+                                UploadTelemetry.MODE_ALL,
+                                durationMs,
+                            )
                         }
                     } catch (cancel: CancellationException) {
+                        UploadTelemetry.cancelled(
+                            name,
+                            UploadTelemetry.MODE_ALL,
+                            elapsedMs(startedAt),
+                        )
                         if (!isActive) throw cancel
                     } catch (error: Throwable) {
                         failed++
                         lastError = ServerUpload.Error.Network(
                             error.message?.takeIf { it.isNotBlank() },
+                            error,
+                        )
+                        UploadTelemetry.failed(
+                            sample.wav,
+                            lastError,
+                            UploadTelemetry.MODE_ALL,
+                            elapsedMs(startedAt),
                         )
                     } finally {
                         _uploads.update { it - name }
@@ -170,6 +228,16 @@ class CaptureViewModel(
                     }
                 }
                 if (isActive) {
+                    val durationMs = elapsedMs(allStartedAt)
+                    UploadTelemetry.summary(
+                        UploadTelemetry.MODE_ALL,
+                        items.size,
+                        added,
+                        duplicates,
+                        failed,
+                        lastError,
+                        durationMs,
+                    )
                     _events.emit(
                         CaptureUiEvent.UploadSummary(added, duplicates, failed, lastError),
                     )
@@ -186,4 +254,7 @@ class CaptureViewModel(
         job?.cancel()
         _events.tryEmit(CaptureUiEvent.UploadCancelled(name))
     }
+
+    private fun elapsedMs(startedNanos: Long): Long =
+        (System.nanoTime() - startedNanos) / 1_000_000L
 }
