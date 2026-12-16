@@ -274,11 +274,20 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
                     onCancelUpload = { viewModel.cancelUpload(sample.wav.name) },
                     onShare = { shareFile(context, sample.wav) },
                     onEmail = { emailFile(context, sample.wav) },
+                    onCopyName = { copySampleName(context, sample.wav.name) },
                     onDelete = { viewModel.deleteSample(sample) },
                 )
             }
         }
     }
+}
+
+private fun copySampleName(context: Context, name: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(
+        ClipData.newPlainText(context.getString(R.string.app_name), name),
+    )
+    Toast.makeText(context, R.string.sample_name_copied, Toast.LENGTH_SHORT).show()
 }
 
 private fun uploadMessage(context: Context, result: ServerUpload.Result): String = when {
@@ -697,6 +706,7 @@ private fun SampleRow(
     onCancelUpload: () -> Unit,
     onShare: () -> Unit,
     onEmail: () -> Unit,
+    onCopyName: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -709,13 +719,27 @@ private fun SampleRow(
                         stringResource(kindLabelRes(info.kind)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Text(
-                    text = "${info.wav.name} • ${formatSize(context, info.sizeBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${info.wav.name} • ${formatSize(context, info.sizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onCopyName,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_copy),
+                            contentDescription = stringResource(R.string.action_copy_sample_name),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 if (info.uploaded) {
                     Text(
                         text = stringResource(R.string.sample_uploaded),

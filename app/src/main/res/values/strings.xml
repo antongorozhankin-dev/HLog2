@@ -12,6 +12,7 @@
     <string name="action_upload">Загрузить на сервер</string>
     <string name="action_upload_all">Загрузить все</string>
     <string name="action_delete">Удалить</string>
+    <string name="action_copy_sample_name">Скопировать имя файла</string>
     <string name="action_share_all">Отправить все (zip)</string>
     <string name="action_refresh">Обновить</string>
     <string name="action_ok">ОК</string>
@@ -82,6 +83,7 @@
     <string name="samples_about_local">Части сохраняются только на этом телефоне. Их можно удалить, отправить по email или поделиться вручную.</string>
     <string name="samples_about_upload">Кнопка «Загрузить» отправляет WAV на временный закрытый сервер разметчика — только для подготовки датасета. Дальше разметчика данные не уходят. После успешной загрузки в списке появляется отметка «Загружено», а «Загрузить все» пропускает уже отправленные файлы.</string>
     <string name="sample_uploaded">✓ Загружено</string>
+    <string name="sample_name_copied">Имя файла скопировано</string>
     <string name="samples_about_privacy">Эти записи нужны только для разметки датасета и обучения модели — больше они никому не нужны и никуда не передаются.</string>
     <string name="label_parts">Сохранено частей</string>
     <string name="memo_title">Перед началом</string>
