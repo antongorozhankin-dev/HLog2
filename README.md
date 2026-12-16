@@ -137,7 +137,7 @@ hlog2.crash.apiKey=<ключ>
 локально. Веб-просмотрщик отчётов закрыт отдельным логином/паролем.
 
 Помимо крашей, в тот же сервис отправляются информационные события загрузки
-семплов в формате Firebase Events (`kind=event`, объект `event` с полями
+семплов в виде событий (`kind=event`, объект `event` с полями
 `name` и `params`): `upload_started`, `upload_succeeded`, `upload_failed`,
 `upload_all_started`, `upload_summary`, `upload_cancelled`. В параметрах
 ошибок указываются тип отказа (`network`, `http`, `access`, `rejected`,

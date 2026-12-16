@@ -5,8 +5,8 @@ import net.slvrprojects.crashstystics.CrashReporter
 import java.io.File
 
 /**
- * Отправляет в crashstystics информационные события загрузки в формате
- * Firebase Events (kind=event), а сетевые исключения — как non-fatal.
+ * Отправляет в crashstystics информационные события загрузки
+ * (kind=event), а сетевые исключения — как non-fatal.
  *
  * Секреты и полные пути не логируются: только имя WAV-файла, размер,
  * классификация ошибки и текст сетевой ошибки.
