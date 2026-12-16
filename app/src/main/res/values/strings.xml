@@ -121,4 +121,10 @@
     <string name="info_special_thanks_title">Отдельное спасибо</string>
     <string name="info_thanks_title">Спасибо</string>
     <string name="info_thanks_intro">Тем, кто помогает проекту:</string>
+
+    <string name="update_available_title">Доступна новая версия</string>
+    <string name="update_available_text">Вышла версия %1$s. Установлена версия %2$s.\n\nОткрыть страницу последнего релиза на GitHub?</string>
+    <string name="update_open_release">Открыть релиз</string>
+    <string name="update_later">Позже</string>
+    <string name="update_open_failed">Не удалось открыть браузер</string>
 </resources>

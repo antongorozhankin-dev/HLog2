@@ -1,3 +1,9 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import java.util.Properties
 
 plugins {
@@ -25,6 +31,31 @@ fun javaString(value: String): String =
         .replace("\n", "\\n")
         .replace("\r", "") + "\""
 
+/** Generates `version.properties` asset from the Gradle version settings. */
+abstract class GenerateVersionFileTask : DefaultTask() {
+    @get:Input
+    abstract val versionName: Property<String>
+
+    @get:Input
+    abstract val versionCode: Property<Int>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val file = outputDir.file("version.properties").get().asFile
+        file.parentFile?.mkdirs()
+        file.writeText(
+            "versionName=${versionName.get()}\nversionCode=${versionCode.get()}\n",
+            Charsets.UTF_8,
+        )
+    }
+}
+
+val appVersionCode = 15
+val appVersionName = "0.7.0"
+
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
@@ -42,8 +73,8 @@ android {
         applicationId = "net.slvrprojects.hlog2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.6.3"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -128,6 +159,17 @@ android {
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = false
         }
+    }
+}
+
+val generateVersionFile = tasks.register<GenerateVersionFileTask>("generateVersionFile") {
+    versionName.set(appVersionName)
+    versionCode.set(appVersionCode)
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(generateVersionFile) { it.outputDir }
     }
 }
 

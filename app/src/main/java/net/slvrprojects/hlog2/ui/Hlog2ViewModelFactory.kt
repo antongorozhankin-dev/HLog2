@@ -25,6 +25,8 @@ class Hlog2ViewModelFactory(
                 container.recognitionCore,
             )
 
+            modelClass.isAssignableFrom(UpdateViewModel::class.java) -> UpdateViewModel(app)
+
             else -> throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
         }
         return viewModel as T
