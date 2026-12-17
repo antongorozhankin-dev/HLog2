@@ -270,4 +270,4 @@ cd training && .venv/bin/python -m unittest discover -s tests -t .
 
 ## Лицензия
 
-MIT — см. [LICENSE](LICENSE). Copyright (c) 2026 Anton Gorozhankin.
+MIT — см. [LICENSE](LICENSE). Copyright (c) 2026 Anton Gorozhankin (R2ZJT).
