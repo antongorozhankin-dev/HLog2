@@ -67,6 +67,7 @@
     <string name="kind_session">запись</string>
     <string name="kind_auto">авто</string>
     <string name="kind_manual">вручную</string>
+    <string name="sample_language">язык %1$s</string>
 
     <string name="error_low_space">Мало свободного места: нужно не меньше %1$d МБ (запись занимает около %2$d МБ в час)</string>
     <string name="error_mic_permission">Нет разрешения на использование микрофона</string>

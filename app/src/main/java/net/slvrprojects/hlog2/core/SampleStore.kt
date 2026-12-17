@@ -5,6 +5,7 @@ import android.os.Build
 import net.slvrprojects.hlog2.audio.WavWriter
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -37,6 +38,10 @@ class SampleStore(context: Context) {
     ) {
         val sizeBytes: Long get() = wav.length()
         val uploaded: Boolean get() = meta?.optBoolean("uploaded", false) == true
+        val language: String
+            get() = meta?.optString("language")
+                ?.takeIf { it == LANGUAGE_RU || it == LANGUAGE_EN }
+                ?: SampleStore.languageTag()
         val sidecar: File get() = File(wav.parentFile, wav.nameWithoutExtension + ".json")
     }
 
@@ -66,6 +71,7 @@ class SampleStore(context: Context) {
             put("deviceManufacturer", Build.MANUFACTURER)
             put("deviceModel", Build.MODEL)
             put("androidRelease", Build.VERSION.RELEASE)
+            put("language", languageTag())
             extra.forEach { (key, value) -> put(key, value) }
         }
         File(dir, file.nameWithoutExtension + ".json")
@@ -107,6 +113,7 @@ class SampleStore(context: Context) {
                 put("durationMs", WavWriter.durationMs(wav, AudioConstraints.SAMPLE_RATE))
                 put("kind", SampleNaming.kindTag(wav.name) ?: Kind.SESSION.tag)
                 put("createdUtcMs", wav.lastModified())
+                put("language", languageForFile(wav))
             }
             meta.put("uploaded", true)
             meta.put("uploadedUtcMs", System.currentTimeMillis())
@@ -143,5 +150,33 @@ class SampleStore(context: Context) {
         if (file.exists()) JSONObject(file.readText(Charsets.UTF_8)) else null
     } catch (_: Throwable) {
         null
+    }
+
+    companion object {
+        const val LANGUAGE_RU = "ru"
+        const val LANGUAGE_EN = "en"
+
+        /** Automatically marks the recording language from the phone locale. */
+        fun languageTag(locale: Locale = Locale.getDefault()): String =
+            if (locale.language.equals(LANGUAGE_EN, ignoreCase = true)) {
+                LANGUAGE_EN
+            } else {
+                LANGUAGE_RU
+            }
+
+        /** Reads the sidecar language tag, falling back to the device locale. */
+        fun languageForFile(wav: File): String {
+            val sidecar = File(wav.parentFile, wav.nameWithoutExtension + ".json")
+            val meta = runCatching {
+                if (sidecar.exists()) {
+                    JSONObject(sidecar.readText(Charsets.UTF_8))
+                } else {
+                    null
+                }
+            }.getOrNull()
+            return meta?.optString("language")
+                ?.takeIf { it == LANGUAGE_RU || it == LANGUAGE_EN }
+                ?: languageTag()
+        }
     }
 }

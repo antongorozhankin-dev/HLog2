@@ -716,7 +716,8 @@ private fun SampleRow(
                 Text(
                     text = "${formatSampleTime(info.startUtcMs)} • " +
                         "${stringResource(R.string.format_seconds, info.durationMs / 1000.0)} • " +
-                        stringResource(kindLabelRes(info.kind)),
+                        "${stringResource(kindLabelRes(info.kind))} • " +
+                        stringResource(R.string.sample_language, info.language.uppercase(Locale.ROOT)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {

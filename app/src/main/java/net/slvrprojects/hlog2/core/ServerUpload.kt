@@ -173,6 +173,7 @@ object ServerUpload {
         }
         val url = baseUrl.newBuilder()
             .addQueryParameter("name", file.name)
+            .addQueryParameter("language", SampleStore.languageForFile(file))
             .build()
         val totalBytes = file.length()
         val requestBody = ProgressRequestBody(

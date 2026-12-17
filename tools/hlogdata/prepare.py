@@ -153,6 +153,7 @@ def sync_audio_index(dataset: Path) -> list[dict]:
             "deviceModel": meta.get("deviceModel", ""),
             "deviceManufacturer": meta.get("deviceManufacturer", ""),
             "kind": meta.get("kind", ""),
+            "language": meta.get("language", ""),
             "sourcePath": str(path),
             "importedUtc": int(time.time() * 1000),
             "manual": True,
@@ -357,6 +358,7 @@ def _import_files(
             "deviceModel": meta.get("deviceModel", ""),
             "deviceManufacturer": meta.get("deviceManufacturer", ""),
             "kind": meta.get("kind", ""),
+            "language": meta.get("language", ""),
             "sourcePath": str(path),
             "importedUtc": int(time.time() * 1000),
         }
@@ -477,6 +479,7 @@ def segment_sources(
                 "meanDb": round(mean_db, 1),
                 "deviceModel": row.get("deviceModel", ""),
                 "deviceManufacturer": row.get("deviceManufacturer", ""),
+                "language": row.get("language", ""),
             }
             append_jsonl(candidates_path, candidate)
             candidates.append(candidate)

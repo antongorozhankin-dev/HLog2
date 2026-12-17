@@ -96,9 +96,13 @@ class LabelerServerTest(unittest.TestCase):
         name: str,
         data: bytes,
         content_type: str = "audio/wav",
+        language: str | None = None,
     ) -> tuple[int, dict]:
+        query = {"name": name}
+        if language is not None:
+            query["language"] = language
         request = urllib.request.Request(
-            self.base + "/api/upload?name=" + urllib.parse.quote(name),
+            self.base + "/api/upload?" + urllib.parse.urlencode(query),
             data=data,
             headers={"Content-Type": content_type},
             method="POST",
@@ -119,6 +123,9 @@ class LabelerServerTest(unittest.TestCase):
         self.assertIn("Поле ввода не заполняется автоматически", page)
         self.assertIn('id="modelHintCopy"', page)
         self.assertIn("Скопировать подсказку в буфер обмена", page)
+        self.assertIn('id="langTrack"', page)
+        self.assertIn("EN — English", page)
+        self.assertIn("callsign labeling", page)
         self.assertTrue(headers["Content-Type"].startswith("text/html"))
 
     def test_state_contains_waveform(self) -> None:
@@ -177,6 +184,35 @@ class LabelerServerTest(unittest.TestCase):
         self.assertNotIn("modelSuggestion", rows[0])
         self.assertNotIn("R2ZIH", json.dumps(rows[0], ensure_ascii=False))
 
+    def test_save_label_tracks_language(self) -> None:
+        status, payload = self._post(
+            "/api/label",
+            {"i": 0, "status": "labeled", "callsign": "R2ZIH", "language": "en"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["language"], "en")
+        rows = prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
+        self.assertEqual(rows[0]["language"], "en")
+
+        _, body, _ = self._get("/api/state?i=0")
+        self.assertEqual(json.loads(body)["clip"]["language"], "en")
+
+        status, payload = self._post(
+            "/api/label",
+            {"i": 0, "status": "noise", "language": "de"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("язык", payload["error"])
+
+    def test_parse_error_in_english_track(self) -> None:
+        status, payload = self._post(
+            "/api/parse",
+            {"text": "непонятно", "language": "en"},
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"], 'unknown word "непонятно"')
+
     def test_state_clamps_index(self) -> None:
         _, body, _ = self._get("/api/state?i=99")
         self.assertEqual(json.loads(body)["i"], 1)
@@ -218,10 +254,12 @@ class LabelerServerTest(unittest.TestCase):
         self.assertEqual(payload["callsign"], "R2ZIH")
         self.assertEqual(payload["counts"]["labeled"], 1)
         self.assertEqual(payload["nextIndex"], 1)
+        self.assertEqual(payload["language"], "ru")
 
         rows = prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["tokens"], list("R2ZIH"))
+        self.assertEqual(rows[0]["language"], "ru")
         self.assertEqual(rows[0]["source"], f"{prepare.AUDIO_DIR}/part1.wav")
         self.assertIn("labeledAt", rows[0])
 
@@ -310,6 +348,35 @@ class LabelerServerTest(unittest.TestCase):
         self.assertEqual(state["counts"]["total"], 3)
         self.assertEqual(state["clip"]["source"], name)
         self.assertTrue(state["clip"]["waveform"])
+
+    def test_upload_with_language_marks_source(self) -> None:
+        name = "s_20261213T125000Z_r_2000ms_test.wav"
+        status, payload = self._upload(
+            name,
+            wav_bytes(tone_clip()),
+            language="en",
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        sidecar = self.dataset / prepare.AUDIO_DIR / name.replace(".wav", ".json")
+        self.assertTrue(sidecar.exists())
+        self.assertEqual(
+            json.loads(sidecar.read_text(encoding="utf-8"))["language"],
+            "en",
+        )
+        _, body, _ = self._get("/api/state?i=2")
+        self.assertEqual(json.loads(body)["clip"]["language"], "en")
+
+    def test_upload_rejects_unknown_language(self) -> None:
+        name = "s_20261213T125500Z_r_2000ms_test.wav"
+        status, payload = self._upload(
+            name,
+            wav_bytes(tone_clip()),
+            language="de",
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("язык", payload["error"])
+        self.assertFalse((self.dataset / prepare.AUDIO_DIR / name).exists())
 
     def test_upload_rejects_zip(self) -> None:
         name = "s_20261213T130000Z_r_2000ms_pixel.wav"

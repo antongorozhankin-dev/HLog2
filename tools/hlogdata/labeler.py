@@ -25,6 +25,8 @@ MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 UPLOAD_CHUNK = 256 * 1024
 UPLOAD_SUFFIXES = (".wav",)
 HINTS_FILE = "hints.jsonl"
+LANGUAGES = ("ru", "en")
+DEFAULT_LANGUAGE = "ru"
 _MAX_UPLOAD_NAME = 180
 _UPLOAD_NAME = re.compile(r"^[^\x00-\x1f\x7f/\\]+\.wav$", re.IGNORECASE)
 _UPLOAD_CONTENT_TYPES = {
@@ -45,6 +47,51 @@ def _upload_name(raw: str) -> str | None:
     if not name.lower().endswith(UPLOAD_SUFFIXES):
         return None
     return name
+
+
+def _language(value: object, default: str = DEFAULT_LANGUAGE) -> str:
+    """Normalizes a language track tag to ``ru`` or ``en``."""
+    text = str(value or "").strip().lower()
+    if not text:
+        return default
+    if text not in LANGUAGES:
+        raise ValueError("неизвестный язык (нужен ru или en)")
+    return text
+
+
+def _optional_language(value: object) -> str | None:
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    return _language(text)
+
+
+def _localize_label_error(message: str, language: str) -> str:
+    if language != "en":
+        return message
+    exact = {
+        "пустой позывной": "empty callsign",
+        "введите позывной": "enter a callsign",
+        "не понял ввод": "could not parse the input",
+        "позывной может содержать только A-Z, 0-9 и / (суффикс)":
+            "callsign may contain only A-Z, 0-9 and / (suffix)",
+        "длина позывного должна быть от 3 до 20 символов":
+            "callsign length must be 3 to 20 characters",
+        "смешанный ввод: укажите либо латиницей, либо фонетикой":
+            "mixed input: use either Latin spelling or phonetic words",
+        "два позывных в одной строке: разделите их запятой":
+            "two callsigns in one chunk: separate them with a comma",
+        "кириллица не поддерживается: наберите латиницей или "
+        "фонетическими словами (Роман, два, Зинаида, ...)":
+            "Cyrillic is not supported: type Latin letters or phonetic "
+            "words (Роман, два, Зинаида, ...)",
+    }
+    if message in exact:
+        return exact[message]
+    prefix = "не понял слово «"
+    if message.startswith(prefix) and message.endswith("»"):
+        return f"unknown word \"{message[len(prefix):-1]}\""
+    return message
 
 
 def _looks_like_wav(path: Path) -> bool:
@@ -226,6 +273,7 @@ class LabelerState:
                 "callsign": label.get("callsign", ""),
                 "callsigns": label.get("callsigns", []),
                 "tokens": label.get("tokens", []),
+                "language": label.get("language") or candidate.get("language", ""),
                 "hint": self.hints.get(cid),
                 "waveform": self._waveform(cid, candidate),
             },
@@ -259,11 +307,18 @@ class LabelerState:
         self.waveforms[cid] = peaks
         return peaks
 
-    def save(self, index: int, status: str, text: str) -> dict:
+    def save(
+        self,
+        index: int,
+        status: str,
+        text: str,
+        language: str = DEFAULT_LANGUAGE,
+    ) -> dict:
         if status not in ("labeled", "noise", "skip"):
             raise ValueError("неизвестный статус")
         if not 0 <= index < self.total:
             raise ValueError("неверный номер клипа")
+        language = _language(language, DEFAULT_LANGUAGE)
         cid = self.order[index]
         candidate = self.by_id[cid]
 
@@ -284,6 +339,7 @@ class LabelerState:
             "callsign": callsign,
             "callsigns": callsigns,
             "tokens": tokens,
+            "language": language,
             "labeledAt": int(time.time() * 1000),
         }
         with self.lock:
@@ -295,6 +351,7 @@ class LabelerState:
             "callsign": callsign,
             "callsigns": callsigns,
             "tokens": tokens,
+            "language": language,
             "counts": self.counts(),
             "recent": self.recent(),
             "nextIndex": self.next_unprocessed(index),
@@ -351,9 +408,13 @@ class LabelerHandler(BaseHTTPRequestHandler):
                 index = int(body.get("i", -1))
                 status = str(body.get("status", ""))
                 text = str(body.get("callsign", ""))
-                self._send_json(self.server.state.save(index, status, text))
+                language = _language(body.get("language"), DEFAULT_LANGUAGE)
+                self._send_json(
+                    self.server.state.save(index, status, text, language)
+                )
                 return
             if parsed.path == "/api/parse":
+                language = _language(body.get("language"), DEFAULT_LANGUAGE)
                 try:
                     callsigns, tokens = vocab.parse_labels(str(body.get("text", "")))
                     self._send_json(
@@ -362,10 +423,16 @@ class LabelerHandler(BaseHTTPRequestHandler):
                             "callsign": ",".join(callsigns),
                             "callsigns": callsigns,
                             "tokens": tokens,
+                            "language": language,
                         }
                     )
                 except vocab.LabelError as exc:
-                    self._send_json({"ok": False, "error": str(exc)})
+                    self._send_json(
+                        {
+                            "ok": False,
+                            "error": _localize_label_error(str(exc), language),
+                        }
+                    )
                 return
             self.send_error(404)
         except vocab.LabelError as exc:
@@ -393,6 +460,15 @@ class LabelerHandler(BaseHTTPRequestHandler):
     def _handle_upload(self, parsed) -> None:
         query = parse_qs(parsed.query)
         name = _upload_name(query.get("name", [""])[0] or "")
+        try:
+            language = _optional_language(
+                query.get("language", [""])[0]
+                or self.headers.get("X-Hlog2-Language", "")
+            )
+        except ValueError as exc:
+            self.close_connection = True
+            self._send_json({"error": str(exc)}, status=400)
+            return
         if name is None:
             self.close_connection = True
             self._send_json(
@@ -446,6 +522,11 @@ class LabelerHandler(BaseHTTPRequestHandler):
             except wavlib.WavError as exc:
                 self._send_json({"error": f"неподходящий WAV: {exc}"}, status=400)
                 return
+            if language is not None:
+                target.with_suffix(".json").write_text(
+                    json.dumps({"language": language}),
+                    encoding="utf-8",
+                )
             result = self.server.state.add_upload(target)
             self._send_json({"ok": True, **result})
         except (ValueError, OSError) as exc:
