@@ -258,7 +258,7 @@ cd training && .venv/bin/python -m unittest discover -s tests -t .
 
 ## Благодарности
 
-Спасибо радиолюбителям **R2ZS, R2ZCA, R2ZK, R5ZM, R5ZO, UA3ZNQ, RV3Z** за
+Спасибо радиолюбителям **R2ZS, R2ZCA, R2ZK, R5ZM, R5ZO, UA3ZNQ, RV3Z, R3XCR** за
 помощь проекту. Отдельное спасибо **R2ZIH**.
 
 Проект сделан при помощи **DeepSeek v4.1 flash**.

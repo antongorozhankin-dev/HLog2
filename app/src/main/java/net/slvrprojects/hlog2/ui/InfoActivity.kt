@@ -56,6 +56,7 @@ private val THANKS = listOf(
     "R5ZO",
     "UA3ZNQ",
     "RV3Z",
+    "R3XCR",
 )
 
 private const val SPECIAL_THANKS_CALLSIGN = "R2ZIH"
