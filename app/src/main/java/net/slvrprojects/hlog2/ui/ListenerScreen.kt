@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -78,6 +81,7 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
     val exportStatus by viewModel.exportStatus.collectAsStateWithLifecycle()
     var permissionDenied by remember { mutableStateOf(false) }
     var localExportPermissionDenied by remember { mutableStateOf(false) }
+    var recorderCallsign by remember { mutableStateOf(state.recorderCallsign) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -192,6 +196,17 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
                 state = state,
                 onInfo = {
                     context.startActivity(Intent(context, InfoActivity::class.java))
+                },
+            )
+        }
+
+        item {
+            RecorderCallsignCard(
+                callsign = recorderCallsign,
+                onChange = {
+                    val limited = it.take(SampleStore.MAX_RECORDER_CHARS)
+                    recorderCallsign = limited
+                    viewModel.setRecorderCallsign(limited)
                 },
             )
         }
@@ -341,6 +356,39 @@ private fun Header(state: CaptureCore.UiState, onInfo: () -> Unit) {
         if (state.running && state.source.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.label_source, state.source),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecorderCallsignCard(
+    callsign: String,
+    onChange: (String) -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.recorder_callsign_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = callsign,
+                onValueChange = onChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.recorder_callsign_label)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                ),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.recorder_callsign_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -713,11 +761,17 @@ private fun SampleRow(
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
+                val recorder = info.recorderCallsign
                 Text(
                     text = "${formatSampleTime(info.startUtcMs)} • " +
                         "${stringResource(R.string.format_seconds, info.durationMs / 1000.0)} • " +
                         "${stringResource(kindLabelRes(info.kind))} • " +
-                        stringResource(R.string.sample_language, info.language.uppercase(Locale.ROOT)),
+                        stringResource(R.string.sample_language, info.language.uppercase(Locale.ROOT)) +
+                        if (recorder.isNotEmpty()) {
+                            " • " + stringResource(R.string.sample_recorder, recorder)
+                        } else {
+                            ""
+                        },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {

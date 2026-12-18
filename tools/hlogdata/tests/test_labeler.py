@@ -57,6 +57,7 @@ class LabelerServerTest(unittest.TestCase):
                     "durationMs": 200,
                     "clipStartUtcMs": 1_766_000_000_000 + cid,
                     "deviceModel": "Pixel",
+                    "recorderCallsign": "R2ZJT",
                 }
             )
         prepare.write_jsonl_atomic(self.dataset / prepare.CANDIDATES_FILE, rows)
@@ -97,10 +98,13 @@ class LabelerServerTest(unittest.TestCase):
         data: bytes,
         content_type: str = "audio/wav",
         language: str | None = None,
+        recorder_callsign: str | None = None,
     ) -> tuple[int, dict]:
         query = {"name": name}
         if language is not None:
             query["language"] = language
+        if recorder_callsign is not None:
+            query["recorderCallsign"] = recorder_callsign
         request = urllib.request.Request(
             self.base + "/api/upload?" + urllib.parse.urlencode(query),
             data=data,
@@ -134,6 +138,7 @@ class LabelerServerTest(unittest.TestCase):
         payload = json.loads(body)
         self.assertEqual(payload["i"], 0)
         self.assertEqual(payload["clip"]["id"], 1)
+        self.assertEqual(payload["clip"]["recorderCallsign"], "R2ZJT")
         self.assertTrue(payload["clip"]["waveform"])
         self.assertEqual(payload["counts"]["total"], 2)
         self.assertEqual(payload["counts"]["remaining"], 2)
@@ -264,6 +269,7 @@ class LabelerServerTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["tokens"], list("R2ZIH"))
         self.assertEqual(rows[0]["language"], "ru")
+        self.assertEqual(rows[0]["recorderCallsign"], "R2ZJT")
         self.assertEqual(rows[0]["source"], f"{prepare.AUDIO_DIR}/part1.wav")
         self.assertIn("labeledAt", rows[0])
 
@@ -370,6 +376,26 @@ class LabelerServerTest(unittest.TestCase):
         )
         _, body, _ = self._get("/api/state?i=2")
         self.assertEqual(json.loads(body)["clip"]["language"], "en")
+
+    def test_upload_with_recorder_callsign_marks_source(self) -> None:
+        name = "s_20261213T125200Z_r_2000ms_test.wav"
+        status, payload = self._upload(
+            name,
+            wav_bytes(tone_clip()),
+            language="ru",
+            recorder_callsign=" R2ZJT ",
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        sidecar = self.dataset / prepare.AUDIO_DIR / name.replace(".wav", ".json")
+        self.assertTrue(sidecar.exists())
+        sidecar_data = json.loads(sidecar.read_text(encoding="utf-8"))
+        self.assertEqual(sidecar_data["language"], "ru")
+        self.assertEqual(sidecar_data["recorderCallsign"], "R2ZJT")
+        _, body, _ = self._get("/api/state?i=2")
+        self.assertEqual(json.loads(body)["clip"]["recorderCallsign"], "R2ZJT")
+        candidates = prepare.read_jsonl(self.dataset / prepare.CANDIDATES_FILE)
+        self.assertEqual(candidates[-1]["recorderCallsign"], "R2ZJT")
 
     def test_upload_rejects_unknown_language(self) -> None:
         name = "s_20261213T125500Z_r_2000ms_test.wav"

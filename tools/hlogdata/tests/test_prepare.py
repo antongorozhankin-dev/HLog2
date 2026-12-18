@@ -82,6 +82,7 @@ class ImportTest(unittest.TestCase):
                         "deviceModel": "Pixel",
                         "source": "mic",
                         "language": "ru",
+                        "recorderCallsign": "R2ZJT",
                     }
                 ),
                 encoding="utf-8",
@@ -110,6 +111,7 @@ class ImportTest(unittest.TestCase):
             self.assertEqual(row["startUtcMs"], 1_766_000_000_000)
             self.assertEqual(row["deviceModel"], "Pixel")
             self.assertEqual(row["language"], "ru")
+            self.assertEqual(row["recorderCallsign"], "R2ZJT")
 
     def test_import_from_zip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -234,7 +236,13 @@ class SegmentTest(unittest.TestCase):
             name = "s_20261213T101500Z_r_2000ms_pixel.wav"
             wavlib.write_mono_pcm16(phone / name, tone_clip())
             (phone / name.replace(".wav", ".json")).write_text(
-                json.dumps({"startUtcMs": 1_766_000_000_000, "language": "en"}),
+                json.dumps(
+                    {
+                        "startUtcMs": 1_766_000_000_000,
+                        "language": "en",
+                        "recorderCallsign": "R2ZJT",
+                    }
+                ),
                 encoding="utf-8",
             )
             dataset = root / "dataset"
@@ -249,6 +257,7 @@ class SegmentTest(unittest.TestCase):
             self.assertTrue((dataset / candidate["clip"]).exists())
             self.assertEqual(candidate["clipStartUtcMs"], 1_766_000_000_000)
             self.assertEqual(candidate["language"], "en")
+            self.assertEqual(candidate["recorderCallsign"], "R2ZJT")
             self.assertGreater(candidate["peakDb"], candidate["meanDb"])
 
             again = prepare.segment_sources(dataset)

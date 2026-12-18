@@ -86,6 +86,8 @@ class CaptureViewModel(
 
     fun hideMemo() = core.hideMemo()
 
+    fun setRecorderCallsign(callsign: String) = core.setRecorderCallsign(callsign)
+
     fun clearError() = core.clearError()
 
     fun deleteSample(sample: SampleStore.SampleInfo) = core.deleteSample(sample)
@@ -115,7 +117,7 @@ class CaptureViewModel(
             val startedAt = System.nanoTime()
             UploadTelemetry.started(sample.wav, UploadTelemetry.MODE_SINGLE)
             val result = try {
-                ServerUpload.upload(sample.wav) { progress ->
+                ServerUpload.upload(sample.wav, uploadCallsign(sample.wav)) { progress ->
                     _uploads.update { it + (name to progress) }
                 }
             } catch (cancel: CancellationException) {
@@ -177,7 +179,7 @@ class CaptureViewModel(
                     val startedAt = System.nanoTime()
                     UploadTelemetry.started(sample.wav, UploadTelemetry.MODE_ALL)
                     val deferred = async {
-                        ServerUpload.upload(sample.wav) { progress ->
+                        ServerUpload.upload(sample.wav, uploadCallsign(sample.wav)) { progress ->
                             _uploads.update { it + (name to progress) }
                         }
                     }
@@ -270,6 +272,11 @@ class CaptureViewModel(
         localSampleServer.stop()
         super.onCleared()
     }
+
+    private fun uploadCallsign(wav: File): String =
+        SampleStore.recorderCallsignForFile(wav).ifBlank {
+            ui.value.recorderCallsign.trim()
+        }
 
     private fun elapsedMs(startedNanos: Long): Long =
         (System.nanoTime() - startedNanos) / 1_000_000L

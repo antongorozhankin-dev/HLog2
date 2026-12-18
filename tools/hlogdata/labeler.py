@@ -66,6 +66,14 @@ def _optional_language(value: object) -> str | None:
     return _language(text)
 
 
+def _optional_recorder_callsign(value: object) -> str | None:
+    """Normalizes the optional informational recorder callsign."""
+    text = re.sub(r"[\x00-\x1f\x7f]", "", str(value or "")).strip()
+    if not text:
+        return None
+    return text[:64]
+
+
 def _localize_label_error(message: str, language: str) -> str:
     if language != "en":
         return message
@@ -287,6 +295,10 @@ class LabelerState:
                 "callsigns": label.get("callsigns", []),
                 "tokens": label.get("tokens", []),
                 "language": label.get("language") or candidate.get("language", ""),
+                "recorderCallsign": (
+                    label.get("recorderCallsign")
+                    or candidate.get("recorderCallsign", "")
+                ),
                 "hint": self.hints.get(cid),
                 "waveform": self._waveform(cid, candidate),
             },
@@ -353,6 +365,7 @@ class LabelerState:
             "callsigns": callsigns,
             "tokens": tokens,
             "language": language,
+            "recorderCallsign": candidate.get("recorderCallsign", ""),
             "labeledAt": int(time.time() * 1000),
         }
         with self.lock:
@@ -482,6 +495,10 @@ class LabelerHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             self._send_json({"error": str(exc)}, status=400)
             return
+        recorder_callsign = _optional_recorder_callsign(
+            query.get("recorderCallsign", [""])[0]
+            or self.headers.get("X-Hlog2-Recorder-Callsign", "")
+        )
         if name is None:
             self.close_connection = True
             self._send_json(
@@ -535,9 +552,14 @@ class LabelerHandler(BaseHTTPRequestHandler):
             except wavlib.WavError as exc:
                 self._send_json({"error": f"неподходящий WAV: {exc}"}, status=400)
                 return
+            sidecar = {}
             if language is not None:
+                sidecar["language"] = language
+            if recorder_callsign:
+                sidecar["recorderCallsign"] = recorder_callsign
+            if sidecar:
                 target.with_suffix(".json").write_text(
-                    json.dumps({"language": language}),
+                    json.dumps(sidecar),
                     encoding="utf-8",
                 )
             result = self.server.state.add_upload(target)

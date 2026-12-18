@@ -36,9 +36,11 @@ labelling a dataset.
   - continuous recording from “Start” to “Stop”, split into 5-minute parts
     (~10 MB) without gaps at the joins;
   - WAV + JSON metadata (UTC time, duration, phone model, source, recording
-    language — detected automatically from the phone locale);
+    language — detected automatically from the phone locale, operator callsign
+    from the “Who is recording” field);
   - share a part via “Share”, email, or upload the WAV to the labeler server
-    (if configured locally), plus export all samples as a ZIP;
+    (if configured locally), plus export all samples as a ZIP; the operator
+    callsign is stored in the sidecar and sent on upload;
   - samples successfully uploaded to the server are marked “Uploaded” in the
     list, and “Upload all” skips already uploaded files;
   - the sample file name can be copied to the clipboard with the button next
@@ -193,7 +195,9 @@ The commands are run separately; by default data is stored in `dataset/` at
 the project root. The local web labeler lets you listen to clips, enter
 callsigns (several separated by commas in the order heard), mark noise and
 skips, switch the RU/EN interface language track (the selected track is saved
-automatically in the label as `language`), and `export` splits the data into
+automatically in the label as `language`); the clip panel also shows the
+callsign of the person who recorded the airwaves (an informational field), and
+`export` splits the data into
 train/val **by source recording** so that clips from the same file do not end
 up in both training and validation.
 VAD cuts a recording at its quietest point; short pauses inside a transmission

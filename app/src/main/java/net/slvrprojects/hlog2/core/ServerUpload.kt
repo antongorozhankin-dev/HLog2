@@ -161,6 +161,7 @@ object ServerUpload {
      */
     suspend fun upload(
         file: File,
+        recorderCallsign: String = SampleStore.recorderCallsignForFile(file),
         onProgress: (Float) -> Unit = {},
     ): Result {
         if (!isConfigured) return Result(error = local(R.string.upload_error_not_configured))
@@ -171,10 +172,14 @@ object ServerUpload {
         if (baseUrl.scheme != "https") {
             return Result(error = local(R.string.upload_error_https))
         }
-        val url = baseUrl.newBuilder()
+        val urlBuilder = baseUrl.newBuilder()
             .addQueryParameter("name", file.name)
             .addQueryParameter("language", SampleStore.languageForFile(file))
-            .build()
+        recorderCallsign.trim().take(SampleStore.MAX_RECORDER_CHARS)
+            .takeIf { it.isNotEmpty() }?.let { callsign ->
+                urlBuilder.addQueryParameter("recorderCallsign", callsign)
+            }
+        val url = urlBuilder.build()
         val totalBytes = file.length()
         val requestBody = ProgressRequestBody(
             file = file,

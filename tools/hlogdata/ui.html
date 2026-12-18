@@ -304,6 +304,7 @@
         <div>
           <div class="source" id="source">—</div>
           <div class="small muted" id="timing"></div>
+          <div class="small muted" id="recorder" hidden></div>
         </div>
         <span class="badge" id="statusBadge" hidden></span>
       </div>
@@ -461,6 +462,7 @@
       noClipsTiming: 'Загрузите WAV в карточке «Добавить записи».',
       timing: '{utc} · {start}–{end} с в файле · {duration} с{model}{language}',
       languageSuffix: ' · {language}',
+      recorderLine: 'Записал: {callsign}',
       done: 'Все клипы обработаны. Можно закрывать разметчик.',
       needCallsign: 'Введите позывной или нажмите «Нет позывного».',
       loadError: 'не удалось загрузить клип',
@@ -529,6 +531,7 @@
       noClipsTiming: 'Upload a WAV in the “Add recordings” card.',
       timing: '{utc} · {start}–{end} s in file · {duration} s{model}{language}',
       languageSuffix: ' · track {language}',
+      recorderLine: 'Recorded by: {callsign}',
       done: 'All clips are processed. You can close the labeler.',
       needCallsign: 'Enter a callsign or press “No callsign”.',
       loadError: 'failed to load clip',
@@ -801,9 +804,15 @@
   function renderClipTexts() {
     const clip = state && state.clip;
     const badge = $('statusBadge');
+    const recorderText = (value) => {
+      const callsign = String(value || '').trim();
+      $('recorder').textContent = callsign ? t('recorderLine', { callsign }) : '';
+      $('recorder').hidden = !callsign;
+    };
     if (!clip) {
       $('source').textContent = t('noClipsSource');
       $('timing').textContent = t('noClipsTiming');
+      recorderText('');
       badge.hidden = true;
       $('done').classList.remove('show');
       return;
@@ -819,6 +828,7 @@
       model,
       language,
     });
+    recorderText(clip.recorderCallsign);
     if (clip.status) {
       badge.hidden = false;
       badge.textContent = statusText(clip.status) + (clip.callsign ? `: ${clip.callsign}` : '');
@@ -834,6 +844,8 @@
     if (!clip) {
       $('source').textContent = t('noClipsSource');
       $('timing').textContent = t('noClipsTiming');
+      $('recorder').textContent = '';
+      $('recorder').hidden = true;
       $('statusBadge').hidden = true;
       renderWaveform([], 0);
       renderModelHint(null);

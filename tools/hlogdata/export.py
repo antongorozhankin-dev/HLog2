@@ -67,6 +67,10 @@ def _row_from_label(label: dict, candidate: dict) -> dict:
         "clipStartUtcMs": int(label.get("clipStartUtcMs") or 0),
         "deviceModel": candidate.get("deviceModel", ""),
         "language": label.get("language") or candidate.get("language", ""),
+        "recorderCallsign": (
+            candidate.get("recorderCallsign")
+            or label.get("recorderCallsign", "")
+        ),
         "status": label.get("status", ""),
         "callsign": label.get("callsign", ""),
         "callsigns": list(label.get("callsigns") or []),

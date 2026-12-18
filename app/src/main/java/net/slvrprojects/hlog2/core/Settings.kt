@@ -13,7 +13,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean(KEY_MEMO_HIDDEN, false)
         set(value) = prefs.edit { putBoolean(KEY_MEMO_HIDDEN, value) }
 
+    /** Informational callsign of the operator who records the sample parts. */
+    var recorderCallsign: String
+        get() = prefs.getString(KEY_RECORDER_CALLSIGN, "").orEmpty().trim().take(MAX_CALLSIGN_LENGTH)
+        set(value) = prefs.edit {
+            putString(KEY_RECORDER_CALLSIGN, value.trim().take(MAX_CALLSIGN_LENGTH))
+        }
+
     private companion object {
         const val KEY_MEMO_HIDDEN = "memo_hidden"
+        const val KEY_RECORDER_CALLSIGN = "recorder_callsign"
+        const val MAX_CALLSIGN_LENGTH = 64
     }
 }

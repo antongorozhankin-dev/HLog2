@@ -46,6 +46,7 @@ class CaptureCore(
         val savedParts: Int = 0,
         val samplesVersion: Int = 0,
         val memoVisible: Boolean = true,
+        val recorderCallsign: String = "",
         val source: String = "",
         val error: String? = null,
     )
@@ -56,6 +57,7 @@ class CaptureCore(
         data class Stop(val ack: CompletableDeferred<Unit>?) : Event
         data object ClearError : Event
         data object HideMemo : Event
+        data class SetRecorderCallsign(val callsign: String) : Event
         data class Level(val session: Long, val level: AudioEngine.Level) : Event
         data class Burst(val session: Long, val burst: BurstDetector.Burst) : Event
         data class AudioError(val session: Long, val error: AudioEngine.Error) : Event
@@ -63,7 +65,9 @@ class CaptureCore(
         data object SamplesChanged : Event
     }
 
-    private val _ui = MutableStateFlow(UiState())
+    private val _ui = MutableStateFlow(
+        UiState(recorderCallsign = settings.recorderCallsign),
+    )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
@@ -116,6 +120,11 @@ class CaptureCore(
         events.trySend(Event.HideMemo)
     }
 
+    /** Stores the recorder callsign in new sidecars and uploads. */
+    fun setRecorderCallsign(callsign: String) {
+        events.trySend(Event.SetRecorderCallsign(callsign))
+    }
+
     fun listSamples(): List<SampleStore.SampleInfo> = store.list()
 
     fun deleteSample(info: SampleStore.SampleInfo) {
@@ -144,7 +153,12 @@ class CaptureCore(
     private fun handle(event: Event) {
         when (event) {
             Event.Initialize -> {
-                _ui.update { it.copy(memoVisible = !settings.memoHidden) }
+                _ui.update {
+                    it.copy(
+                        memoVisible = !settings.memoHidden,
+                        recorderCallsign = settings.recorderCallsign,
+                    )
+                }
             }
 
             is Event.Start -> {
@@ -161,6 +175,11 @@ class CaptureCore(
             Event.HideMemo -> {
                 settings.memoHidden = true
                 _ui.update { it.copy(memoVisible = false) }
+            }
+
+            is Event.SetRecorderCallsign -> {
+                settings.recorderCallsign = event.callsign
+                _ui.update { it.copy(recorderCallsign = settings.recorderCallsign) }
             }
 
             is Event.Level -> {
@@ -203,7 +222,10 @@ class CaptureCore(
                     startUtcMs = event.part.startUtcMs,
                     durationMs = event.part.durationMs,
                     kind = SampleStore.Kind.SESSION,
-                    extra = mapOf("source" to sourceLabel),
+                    extra = mapOf(
+                        "source" to sourceLabel,
+                        "recorderCallsign" to settings.recorderCallsign,
+                    ),
                 )
                 _ui.update {
                     it.copy(

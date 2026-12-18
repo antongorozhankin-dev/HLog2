@@ -30,6 +30,7 @@ def make_dataset(root: Path, sources: int = 4, clips_per_source: int = 3) -> Pat
                     "durationMs": 3000,
                     "clipStartUtcMs": 1_766_000_000_000 + cid * 5000,
                     "deviceModel": "Pixel",
+                    "recorderCallsign": "R2ZJT",
                 }
             )
             cid += 1
@@ -71,6 +72,7 @@ class ExportTest(unittest.TestCase):
             validation_rows = prepare.read_jsonl(dataset / export.SPLITS_DIR / "val.jsonl")
             self.assertEqual(len(train_rows), len(result.train))
             self.assertEqual(len(validation_rows), len(result.validation))
+            self.assertEqual(train_rows[0]["recorderCallsign"], "R2ZJT")
 
     def test_split_groups_parts_of_same_recording(self) -> None:
         with TemporaryDirectory() as tmp:

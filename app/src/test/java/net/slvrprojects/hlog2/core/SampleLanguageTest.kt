@@ -31,4 +31,23 @@ class SampleLanguageTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun readsRecorderCallsignFromSidecar() {
+        val dir = Files.createTempDirectory("hlog2-recorder-test").toFile()
+        try {
+            val wav = File(dir, "s_20261215T090000Z_r_1000ms_pixel.wav")
+            WavWriter.writeFile(wav, ShortArray(16000) { 1 }, 16000)
+            val sidecar = File(dir, wav.nameWithoutExtension + ".json")
+            sidecar.writeText("""{"language":"ru"}""", Charsets.UTF_8)
+            assertEquals("", SampleStore.recorderCallsignForFile(wav))
+            sidecar.writeText(
+                """{"language":"ru","recorderCallsign":" R2ZJT "}""",
+                Charsets.UTF_8,
+            )
+            assertEquals("R2ZJT", SampleStore.recorderCallsignForFile(wav))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

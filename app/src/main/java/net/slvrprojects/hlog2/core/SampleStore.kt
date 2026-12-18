@@ -42,6 +42,8 @@ class SampleStore(context: Context) {
             get() = meta?.optString("language")
                 ?.takeIf { it == LANGUAGE_RU || it == LANGUAGE_EN }
                 ?: SampleStore.languageTag()
+        val recorderCallsign: String
+            get() = meta?.optString("recorderCallsign").orEmpty().trim().take(MAX_RECORDER_CHARS)
         val sidecar: File get() = File(wav.parentFile, wav.nameWithoutExtension + ".json")
     }
 
@@ -155,6 +157,7 @@ class SampleStore(context: Context) {
     companion object {
         const val LANGUAGE_RU = "ru"
         const val LANGUAGE_EN = "en"
+        const val MAX_RECORDER_CHARS = 64
 
         /** Automatically marks the recording language from the phone locale. */
         fun languageTag(locale: Locale = Locale.getDefault()): String =
@@ -166,17 +169,25 @@ class SampleStore(context: Context) {
 
         /** Reads the sidecar language tag, falling back to the device locale. */
         fun languageForFile(wav: File): String {
+            val meta = readSidecar(wav)
+            return meta?.optString("language")
+                ?.takeIf { it == LANGUAGE_RU || it == LANGUAGE_EN }
+                ?: languageTag()
+        }
+
+        /** Reads the optional callsign of the person who recorded the file. */
+        fun recorderCallsignForFile(wav: File): String =
+            readSidecar(wav)?.optString("recorderCallsign").orEmpty().trim().take(MAX_RECORDER_CHARS)
+
+        private fun readSidecar(wav: File): JSONObject? {
             val sidecar = File(wav.parentFile, wav.nameWithoutExtension + ".json")
-            val meta = runCatching {
+            return runCatching {
                 if (sidecar.exists()) {
                     JSONObject(sidecar.readText(Charsets.UTF_8))
                 } else {
                     null
                 }
             }.getOrNull()
-            return meta?.optString("language")
-                ?.takeIf { it == LANGUAGE_RU || it == LANGUAGE_EN }
-                ?: languageTag()
         }
     }
 }
