@@ -200,6 +200,17 @@ class LabelerState:
         noise = sum(1 for row in self.labels.values() if row.get("status") == "noise")
         skipped = sum(1 for row in self.labels.values() if row.get("status") == "skip")
         processed = len(self.labels)
+        total_ms = 0
+        labeled_ms = 0
+        for cid in self.order:
+            candidate = self.by_id.get(cid, {})
+            try:
+                duration_ms = max(0, int(candidate.get("durationMs") or 0))
+            except (TypeError, ValueError):
+                duration_ms = 0
+            total_ms += duration_ms
+            if self.labels.get(cid, {}).get("status") == "labeled":
+                labeled_ms += duration_ms
         return {
             "total": self.total,
             "processed": processed,
@@ -207,6 +218,8 @@ class LabelerState:
             "noise": noise,
             "skip": skipped,
             "remaining": max(0, self.total - processed),
+            "durationMs": total_ms,
+            "labeledDurationMs": labeled_ms,
         }
 
     def first_unprocessed(self) -> int:

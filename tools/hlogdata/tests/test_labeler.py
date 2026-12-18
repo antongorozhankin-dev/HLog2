@@ -137,6 +137,8 @@ class LabelerServerTest(unittest.TestCase):
         self.assertTrue(payload["clip"]["waveform"])
         self.assertEqual(payload["counts"]["total"], 2)
         self.assertEqual(payload["counts"]["remaining"], 2)
+        self.assertEqual(payload["counts"]["durationMs"], 400)
+        self.assertEqual(payload["counts"]["labeledDurationMs"], 0)
 
     def test_model_hint_is_suggestion_only(self) -> None:
         prepare.write_jsonl_atomic(
@@ -253,6 +255,8 @@ class LabelerServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["callsign"], "R2ZIH")
         self.assertEqual(payload["counts"]["labeled"], 1)
+        self.assertEqual(payload["counts"]["durationMs"], 400)
+        self.assertEqual(payload["counts"]["labeledDurationMs"], 200)
         self.assertEqual(payload["nextIndex"], 1)
         self.assertEqual(payload["language"], "ru")
 
