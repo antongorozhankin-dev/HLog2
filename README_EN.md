@@ -7,10 +7,12 @@ in SSB transmissions, and keeps a log of “UTC time + callsign” pairs. The ap
 can also continuously record microphone audio to WAV for collecting and
 labelling a dataset.
 
-> **Project status:** the recognition model is **only at the beginning of
-> training**. This is a research prototype, not a finished product: quality on
-> arbitrary real air traffic is still limited (see “Limitations”). The project
-> is open for review and collaborative improvement.
+> **Project status (2026-12-18):** a research prototype, not a finished
+> product. Release 0.8.8 uses the proven `hard2` model: it recognizes clearly
+> spoken callsigns (for example, the author's voice, R2ZIH/R2ZJT), but still
+> requires careful diction and makes mistakes on real air traffic with fast
+> speech, QSB, and interference. Data collection is ongoing; experiment
+> results and plans are in the “Status and experiments” section.
 
 > **Data:** the model is trained on recordings of the airwaves. The data does
 > not go anywhere except the temporary labeler server used to prepare the
@@ -259,13 +261,42 @@ python3 -m unittest discover -s tools/tests -t .
 cd training && .venv/bin/python -m unittest discover -s tests -t .
 ```
 
+## Status and experiments
+
+As of 2026-12-18, the dataset contains **598 labelled clips with callsigns**
+(~2.08 hours of speech, 356 unique callsigns), plus 898 noise clips and 85
+skips. The held-out validation set has 90 labelled clips from 30 source
+recordings: 71 unique callsigns, 45 of which do not appear in train.
+
+Results of three runs on the same held-out validation set:
+
+| Run | What was done | CER | exact |
+| --- | --- | --- | --- |
+| `hard2` | working model in release 0.8.8; fine-tuned on hard and synthetic examples | 69.3% | 5/90 (5.6%) |
+| `real_v1` | `hard2` fine-tuned on the current real dataset | 53.5% | 5/90 (5.6%) |
+| `real_scratch_v1` | trained from scratch on the same dataset | 79.4% | 0/90 |
+
+- `real_v1` is formally better by average CER, but in a live phone test it
+  recognized R2ZIH/R2ZJT worse; therefore release 0.8.8 rolls the working model
+  back to `hard2`. The `real_v1` experiment is kept for further work.
+- `real_scratch_v1` stopped at epoch 44 (early stopping): with ~1.8 hours of
+  training speech, CTC training from scratch is not enough. The old
+  initialization provides a noticeable benefit.
+- Real airwave recordings are still being collected: different voices, speech
+  rates, QSB, noise, and weak signals. The target is at least ~10 hours of
+  diverse confirmed data. The next training run is planned from `hard2`, with
+  validation and a mandatory live test; the model will be released only after
+  that.
+
 ## Limitations
 
 - The model is **at the beginning of training**: there is little labelled real
   data, so CER on held-out real air traffic remains high, and generalization
-  to arbitrary voices, propagation paths, and interference is limited. Only
-  callsigns in the `prefix+digit+suffix` format (with an optional `/suffix`)
-  are recognized; there is no full QSO detector or ADIF export yet.
+  to arbitrary voices, propagation paths, and interference is limited. The
+  current `hard2` model requires fairly clear diction and is not yet reliable
+  on fast speech or in noise. Only callsigns in the `prefix+digit+suffix`
+  format (with an optional `/suffix`) are recognized; there is no full QSO
+  detector or ADIF export yet.
 - The app does not determine frequency, band, and modulation — these are
   manual fields.
 - Accuracy and recognition are tested on real recordings from a phone
