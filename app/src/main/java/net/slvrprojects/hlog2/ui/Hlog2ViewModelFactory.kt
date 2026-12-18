@@ -26,7 +26,10 @@ class Hlog2ViewModelFactory(
                 container.localSampleServer,
             )
 
-            modelClass.isAssignableFrom(UpdateViewModel::class.java) -> UpdateViewModel(app)
+            modelClass.isAssignableFrom(UpdateViewModel::class.java) -> UpdateViewModel(
+                app,
+                container.settings,
+            )
 
             else -> throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
         }

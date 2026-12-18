@@ -31,6 +31,11 @@ class MainActivity : ComponentActivity() {
     private val captureViewModel: CaptureViewModel by viewModels { viewModelFactory }
     private val updateViewModel: UpdateViewModel by viewModels { viewModelFactory }
 
+    override fun onResume() {
+        super.onResume()
+        updateViewModel.onResume()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

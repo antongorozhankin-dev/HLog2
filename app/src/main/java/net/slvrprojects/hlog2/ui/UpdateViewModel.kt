@@ -11,26 +11,46 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.slvrprojects.hlog2.core.AppVersion
 import net.slvrprojects.hlog2.core.ReleaseChecker
+import net.slvrprojects.hlog2.core.Settings
+import net.slvrprojects.hlog2.core.UpdateCheckThrottle
 
 data class UpdateInfo(
     val currentVersion: String,
     val release: ReleaseChecker.Release,
 )
 
-/** Checks the published version file once per screen lifetime and exposes a newer release if found. */
-class UpdateViewModel(application: Application) : AndroidViewModel(application) {
+/**
+ * Checks the published version file on activity resume, at most once per
+ * [UpdateCheckThrottle.DEFAULT_INTERVAL_MS], and exposes a newer release.
+ */
+class UpdateViewModel(
+    application: Application,
+    private val settings: Settings,
+) : AndroidViewModel(application) {
 
     private val _update = MutableStateFlow<UpdateInfo?>(null)
     val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
 
-    init {
+    private var checking = false
+
+    /** Called from Activity.onResume(); throttled by the persisted last-check time. */
+    fun onResume() {
+        if (checking) return
+        val nowMs = System.currentTimeMillis()
+        if (!UpdateCheckThrottle.shouldCheck(settings.lastUpdateCheckAtMs, nowMs)) return
+        settings.lastUpdateCheckAtMs = nowMs
+        checking = true
         viewModelScope.launch {
-            val version = AppVersion.load(application)
-            val release = withContext(Dispatchers.IO) {
-                ReleaseChecker.checkForUpdate(version.name)
-            }
-            if (release != null) {
-                _update.value = UpdateInfo(version.name, release)
+            try {
+                val version = AppVersion.load(getApplication())
+                val release = withContext(Dispatchers.IO) {
+                    ReleaseChecker.checkForUpdate(version.name)
+                }
+                if (release != null) {
+                    _update.value = UpdateInfo(version.name, release)
+                }
+            } finally {
+                checking = false
             }
         }
     }

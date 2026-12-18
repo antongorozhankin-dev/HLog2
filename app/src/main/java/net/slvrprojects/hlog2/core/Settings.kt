@@ -20,9 +20,15 @@ class Settings(context: Context) {
             putString(KEY_RECORDER_CALLSIGN, value.trim().take(MAX_CALLSIGN_LENGTH))
         }
 
+    /** Wall-clock time of the last update check attempt, or 0 if never checked. */
+    var lastUpdateCheckAtMs: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_LAST_UPDATE_CHECK_AT, value) }
+
     private companion object {
         const val KEY_MEMO_HIDDEN = "memo_hidden"
         const val KEY_RECORDER_CALLSIGN = "recorder_callsign"
+        const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
         const val MAX_CALLSIGN_LENGTH = 64
     }
 }

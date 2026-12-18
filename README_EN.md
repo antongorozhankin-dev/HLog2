@@ -53,7 +53,8 @@ labelling a dataset.
   the app is opened on the PC. The browser provides individual WAV/JSON files
   and a ZIP with all samples; the internet and third-party services are not
   used.
-- **Update check**: on startup the app requests
+- **Update check**: when returning to the app (onResume), at most once every
+  10 minutes, the app requests
   `https://prjhost.com/hlog2/version.json` and, if a newer version is
   available, shows a dialog with a link to the release page. There is no
   automatic installation — only opening the browser.
