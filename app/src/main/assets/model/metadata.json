@@ -96,8 +96,8 @@
   },
   "quantized": true,
   "opset": 17,
-  "checkpoint": "epochs/epoch2.pt",
-  "run": "runs/hard2",
+  "checkpoint": "best.pt",
+  "run": "runs/real_v1",
   "files": {
     "model": "callsign.onnx",
     "model_int8": "callsign_int8.onnx",
@@ -105,7 +105,7 @@
   },
   "verification": {
     "float32": {
-      "max_abs_diff": 3.814697265625e-06,
+      "max_abs_diff": 7.152557373046875e-06,
       "frame_agreement": 1.0,
       "output_shape": [
         1,
@@ -114,12 +114,12 @@
       ],
       "dynamic_frames": {
         "frames": 517,
-        "max_abs_diff": 3.814697265625e-06,
+        "max_abs_diff": 6.67572021484375e-06,
         "frame_agreement": 1.0
       }
     },
     "int8": {
-      "max_abs_diff": 0.4812126159667969,
+      "max_abs_diff": 0.6065616607666016,
       "frame_agreement": 1.0,
       "output_shape": [
         1,
