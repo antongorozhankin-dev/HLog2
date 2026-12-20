@@ -149,8 +149,8 @@ abstract class GenerateVersionFileTask : DefaultTask() {
     }
 }
 
-val appVersionCode = 25
-val appVersionName = "0.8.9"
+val appVersionCode = 26
+val appVersionName = "0.8.10"
 
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {

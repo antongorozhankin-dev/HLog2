@@ -7,8 +7,8 @@ in SSB transmissions, and keeps a log of “UTC time + callsign” pairs. The ap
 can also continuously record microphone audio to WAV for collecting and
 labelling a dataset.
 
-> **Project status (2026-12-18):** a research prototype, not a finished
-> product. Release 0.8.8 uses the proven `hard2` model: it recognizes clearly
+> **Project status (2026-12-20):** a research prototype, not a finished
+> product. Release 0.8.10 uses the proven `hard2` model: it recognizes clearly
 > spoken callsigns (for example, the author's voice, R2ZIH/R2ZJT), but still
 > requires careful diction and makes mistakes on real air traffic with fast
 > speech, QSB, and interference. Data collection is ongoing; experiment
@@ -273,7 +273,7 @@ Results of three runs on the same held-out validation set:
 
 | Run | What was done | CER | exact |
 | --- | --- | --- | --- |
-| `hard2` | working model in release 0.8.8; fine-tuned on hard and synthetic examples | 69.3% | 5/90 (5.6%) |
+| `hard2` | working model in releases 0.8.8–0.8.10; fine-tuned on hard and synthetic examples | 69.3% | 5/90 (5.6%) |
 | `real_v1` | `hard2` fine-tuned on the current real dataset | 53.5% | 5/90 (5.6%) |
 | `real_scratch_v1` | trained from scratch on the same dataset | 79.4% | 0/90 |
 
