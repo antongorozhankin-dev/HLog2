@@ -284,10 +284,18 @@ Results of three runs on the same held-out validation set:
   training speech, CTC training from scratch is not enough. The old
   initialization provides a noticeable benefit.
 - Real airwave recordings are still being collected: different voices, speech
-  rates, QSB, noise, and weak signals. The target is at least ~10 hours of
-  diverse confirmed data. The next training run is planned from `hard2`, with
-  validation and a mandatory live test; the model will be released only after
-  that.
+  rates, QSB, noise, and weak signals. The next training run is planned from
+  `hard2`, with validation and a mandatory live test; the model will be
+  released only after that.
+
+> **Data target.** Starting the next training run requires at least
+> **10 hours of confirmed labelled real air traffic** (`status=labeled`: only
+> human-confirmed clips with callsigns; noise, skips, raw recordings, and model
+> hints do not count). A **5-hour** mark is an intermediate checkpoint for
+> label completeness and quality, but training is not started there.
+> **10 hours is a minimum threshold, not a guarantee:** even after reaching it,
+> the model may not improve on held-out real validation or live air traffic;
+> only a model that is genuinely better than `hard2` will be released.
 
 ## Limitations
 
