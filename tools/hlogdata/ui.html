@@ -56,6 +56,17 @@
     font-size: 13.5px;
   }
   .notice b { color: #f0dda0; }
+  .data-goal {
+    margin-top: 10px;
+    padding: 9px 12px 9px 14px;
+    border: 1px solid #335043;
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    background: #1b2a23;
+    color: #bfe5cf;
+    font-size: 13px;
+  }
+  .data-goal b { color: #e8f5ee; }
   .progress {
     height: 6px;
     background: var(--line);
@@ -294,6 +305,9 @@
     <b>Если не уверены — не жмите ничего.</b>
     Лучше оставить клип неразмеченным, чем сохранить догадку: неверную метку потом никто не проверит.
   </div>
+  <div class="data-goal" role="note" data-i18n-html="dataGoal">
+    <b>Ориентир по данным.</b> Для обучения нужно не менее 10 часов подтверждённой размеченной речи с позывными (status=labeled); шум, пропуски, сырые записи и подсказки модели не считаются. 5 часов — промежуточный ориентир, но обучение на нём не запускается. 10 часов — минимальный порог, а не гарантия: модель может не улучшиться на проверке или живом эфире.
+  </div>
   <div class="progress"><div id="bar"></div></div>
   <div class="counts" id="counts"></div>
 </header>
@@ -413,6 +427,7 @@
       track: 'Дорожка',
       sub: 'Слушай клип, введи позывной. Можно латиницей (<span class="mono">R2ZIH</span>) или фонетикой («Роман два Зинаида Иван Харитон»). Если в клипе два позывных — через запятую, в порядке звучания.',
       notice: '<b>Если не уверены — не жмите ничего.</b> Лучше оставить клип неразмеченным, чем сохранить догадку: неверную метку потом никто не проверит.',
+      dataGoal: '<b>Ориентир по данным.</b> Для обучения нужно не менее 10 часов подтверждённой размеченной речи с позывными (status=labeled); шум, пропуски, сырые записи и подсказки модели не считаются. 5 часов — промежуточный ориентир, но обучение на нём не запускается. 10 часов — минимальный порог, а не гарантия: модель может не улучшиться на проверке или живом эфире.',
       play: '▶ Слушать',
       pause: '⏸ Пауза',
       waveTitle: 'Клик — перейти к месту',
@@ -482,6 +497,7 @@
       track: 'Track',
       sub: 'Listen to the clip and enter the callsign. You can use Latin (<span class="mono">R2ZIH</span>) or phonetics (“Romeo Two Zulu India Hotel”). If the clip has two callsigns — separate them with commas in the order heard.',
       notice: '<b>If you are not sure, do not press anything.</b> It is better to leave the clip unlabeled than to save a guess: nobody will verify a wrong label later.',
+      dataGoal: '<b>Data target.</b> Training requires at least 10 hours of confirmed labelled real air traffic with callsigns (status=labeled); noise, skips, raw recordings, and model hints do not count. A 5-hour mark is an intermediate checkpoint, but training is not started there. 10 hours is a minimum threshold, not a guarantee: the model may not improve on validation or live air traffic.',
       play: '▶ Listen',
       pause: '⏸ Pause',
       waveTitle: 'Click to seek',

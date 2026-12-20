@@ -215,6 +215,10 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
             AboutCard()
         }
 
+        item {
+            DataGoalCard()
+        }
+
         if (state.memoVisible) {
             item {
                 MemoCard(onDismiss = viewModel::hideMemo)
@@ -471,6 +475,25 @@ private fun AboutCard() {
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DataGoalCard() {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.samples_goal_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.samples_goal_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
