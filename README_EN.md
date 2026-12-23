@@ -7,8 +7,8 @@ in SSB transmissions, and keeps a log of “UTC time + callsign” pairs. The ap
 can also continuously record microphone audio to WAV for collecting and
 labelling a dataset.
 
-> **Project status (2026-12-20):** a research prototype, not a finished
-> product. Release 0.8.10 uses the proven `hard2` model: it recognizes clearly
+> **Project status (2026-12-23):** a research prototype, not a finished
+> product. Release 0.8.11 uses the proven `hard2` model: it recognizes clearly
 > spoken callsigns (for example, the author's voice, R2ZIH/R2ZJT), but still
 > requires careful diction and makes mistakes on real air traffic with fast
 > speech, QSB, and interference. Data collection is ongoing; experiment
@@ -157,20 +157,32 @@ are rejected.
 
 ### Sending crash reports
 
-The app is connected to the `app/libs/crashreporter.aar` library: unhandled
-Kotlin/Java exceptions and native signals are intercepted, the report is saved
-locally and sent to the server on the next launch. Breadcrumbs are disabled by
-default. The receiver address and API key are also not stored in the source
-code; for a local build, add to `local.properties` (or set
-`HLOG2_CRASH_ENDPOINT` and `HLOG2_CRASH_API_KEY`):
+The app is connected to the Crashstystics library
+(`app/libs/crashreporter.aar`): unhandled Kotlin/Java exceptions, native signals
+and ANRs are intercepted, the report is saved locally and sent to the server on
+the next launch or by a separate uploader process. Breadcrumbs are disabled by
+default.
+
+Reports are sent in signed HMAC-SHA256 mode (`hmac-sha256-v1` scheme, endpoint
+`<endpoint>/api/v1/projects/<project_id>/reports`). The project config
+`csr-config.json` and its secret are not stored in the repository; for a local
+build, set the path to the `csr-config.json` downloaded from the web viewer in
+`local.properties`:
 
 ```properties
-hlog2.crash.endpoint=https://<host>/csr/api/v1/reports
-hlog2.crash.apiKey=<key>
+crashstystics.configFile=/path/to/csr-config.json
 ```
 
-Without these parameters the app builds, but reports only accumulate locally.
-The web report viewer is protected by a separate login/password.
+During the build Gradle packages it into the APK as the `csr-config.json`
+asset, and the app loads it via
+`CrashReporterServicesConfig.loadFromAssets(...)`. Alternatively, set the
+parameters separately (`crashstystics.baseEndpoint`, `crashstystics.projectId`,
+`crashstystics.ingestKeyId`, `crashstystics.ingestSecret`) or the environment
+variables `CRASHSTYSTICS_CONFIG_FILE`, `CRASHSTYSTICS_BASE_ENDPOINT`,
+`CRASHSTYSTICS_PROJECT_ID`, `CRASHSTYSTICS_INGEST_KEY_ID`,
+`CRASHSTYSTICS_INGEST_SECRET`. Without these parameters the app builds, but
+reports only accumulate locally. The web report viewer is protected by a
+separate login/password.
 
 Besides crashes, informational sample upload events are sent to the same
 service as events (`kind=event`, an `event` object with `name` and `params`
@@ -273,7 +285,7 @@ Results of three runs on the same held-out validation set:
 
 | Run | What was done | CER | exact |
 | --- | --- | --- | --- |
-| `hard2` | working model in releases 0.8.8–0.8.10; fine-tuned on hard and synthetic examples | 69.3% | 5/90 (5.6%) |
+| `hard2` | working model in releases 0.8.8–0.8.11; fine-tuned on hard and synthetic examples | 69.3% | 5/90 (5.6%) |
 | `real_v1` | `hard2` fine-tuned on the current real dataset | 53.5% | 5/90 (5.6%) |
 | `real_scratch_v1` | trained from scratch on the same dataset | 79.4% | 0/90 |
 

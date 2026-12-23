@@ -149,8 +149,83 @@ abstract class GenerateVersionFileTask : DefaultTask() {
     }
 }
 
-val appVersionCode = 26
-val appVersionName = "0.8.10"
+/** Generates the Crashstystics project config asset from `csr-config.json` or local properties. */
+abstract class GenerateCrashConfigTask : DefaultTask() {
+    @get:Input
+    @get:Optional
+    abstract val configFile: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val endpoint: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val projectId: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val ingestKeyId: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val ingestSecret: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    init {
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun generate() {
+        fun jsonString(value: String): String =
+            "\"" + value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "") + "\""
+
+        val dir = outputDir.get().asFile
+        dir.mkdirs()
+        val output = File(dir, "csr-config.json")
+        val path = configFile.orNull?.trim().orEmpty()
+        val content = if (path.isNotEmpty()) {
+            val source = File(path)
+            if (!source.isFile) {
+                throw GradleException("generateCrashConfig: config not found: $path")
+            }
+            source.readText(Charsets.UTF_8)
+        } else {
+            val endpointValue = endpoint.orNull?.trim()?.trimEnd('/').orEmpty()
+            val projectValue = projectId.orNull?.trim().orEmpty()
+            val keyValue = ingestKeyId.orNull?.trim().orEmpty()
+            val secretValue = ingestSecret.orNull?.trim().orEmpty()
+            if (projectValue.isEmpty() || keyValue.isEmpty() || secretValue.isEmpty()) {
+                output.delete()
+                return
+            }
+            if (endpointValue.isEmpty()) {
+                throw GradleException("generateCrashConfig: endpoint is required for signed ingest")
+            }
+            buildString {
+                appendLine("{")
+                appendLine("  \"schema\": 1,")
+                appendLine("  \"project_id\": ${jsonString(projectValue)},")
+                appendLine("  \"endpoint\": ${jsonString(endpointValue)},")
+                appendLine("  \"ingest_key_id\": ${jsonString(keyValue)},")
+                appendLine("  \"ingest_secret\": ${jsonString(secretValue)},")
+                appendLine("  \"signature\": \"hmac-sha256-v1\"")
+                appendLine("}")
+            }
+        }
+        output.writeText(content.trimEnd() + "\n", Charsets.UTF_8)
+    }
+}
+
+val appVersionCode = 27
+val appVersionName = "0.8.11"
 
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -188,16 +263,6 @@ android {
             "String",
             "LABELER_PASSWORD",
             javaString(localValue("hlog2.labeler.password", "HLOG2_LABELER_PASSWORD")),
-        )
-        buildConfigField(
-            "String",
-            "CRASH_ENDPOINT",
-            javaString(localValue("hlog2.crash.endpoint", "HLOG2_CRASH_ENDPOINT")),
-        )
-        buildConfigField(
-            "String",
-            "CRASH_API_KEY",
-            javaString(localValue("hlog2.crash.apiKey", "HLOG2_CRASH_API_KEY")),
         )
     }
 
@@ -263,6 +328,30 @@ val generateVersionFile = tasks.register<GenerateVersionFileTask>("generateVersi
     versionCode.set(appVersionCode)
 }
 
+val crashConfigFile = localValue("crashstystics.configFile", "CRASHSTYSTICS_CONFIG_FILE")
+    .trim()
+    .takeIf { it.isNotEmpty() }
+    ?.let { rootProject.file(it).absolutePath }
+    .orEmpty()
+val crashBaseEndpoint = localValue("crashstystics.baseEndpoint", "CRASHSTYSTICS_BASE_ENDPOINT")
+    .trim()
+    .trimEnd('/')
+    .ifEmpty {
+        localValue("crashstystics.endpoint", "CRASHSTYSTICS_ENDPOINT")
+            .trim()
+            .removeSuffix("/api/v1/reports")
+            .trimEnd('/')
+    }
+
+val generateCrashConfig = tasks.register<GenerateCrashConfigTask>("generateCrashConfig") {
+    configFile.set(crashConfigFile)
+    endpoint.set(crashBaseEndpoint)
+    projectId.set(localValue("crashstystics.projectId", "CRASHSTYSTICS_PROJECT_ID"))
+    ingestKeyId.set(localValue("crashstystics.ingestKeyId", "CRASHSTYSTICS_INGEST_KEY_ID"))
+    ingestSecret.set(localValue("crashstystics.ingestSecret", "CRASHSTYSTICS_INGEST_SECRET"))
+    outputDir.set(layout.buildDirectory.dir("generated/crashconfig"))
+}
+
 val publishVersionFile = tasks.register<PublishVersionFileTask>("publishVersionFile") {
     versionName.set(appVersionName)
     versionCode.set(appVersionCode)
@@ -282,6 +371,7 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(generateVersionFile) { it.outputDir }
+        variant.sources.assets?.addGeneratedSourceDirectory(generateCrashConfig) { it.outputDir }
     }
 }
 

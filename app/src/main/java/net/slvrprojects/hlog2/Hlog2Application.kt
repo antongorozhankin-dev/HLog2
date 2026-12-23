@@ -3,6 +3,7 @@ package net.slvrprojects.hlog2
 import android.app.Application
 import net.slvrprojects.crashstystics.CrashReporter
 import net.slvrprojects.crashstystics.CrashReporterConfig
+import net.slvrprojects.crashstystics.CrashReporterServicesConfig
 
 class Hlog2Application : Application() {
 
@@ -11,15 +12,17 @@ class Hlog2Application : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val config = CrashReporterConfig.Builder()
-            .endpoint(BuildConfig.CRASH_ENDPOINT)
-            .apiKey(BuildConfig.CRASH_API_KEY)
+        val builder = CrashReporterConfig.Builder()
             .collectBreadcrumbs(false)
             .collectUiClicks(true)
             .collectRootedStatus(false)
             .debugLogging(BuildConfig.DEBUG)
-            .build()
-        CrashReporter.init(this, config)
+        CrashReporterServicesConfig.loadFromAssets(this, CRASH_CONFIG_ASSET)?.applyTo(builder)
+        CrashReporter.init(this, builder.build())
         container = AppContainer(this)
+    }
+
+    private companion object {
+        const val CRASH_CONFIG_ASSET = "csr-config.json"
     }
 }

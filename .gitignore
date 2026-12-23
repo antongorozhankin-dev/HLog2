@@ -18,6 +18,8 @@ keystore.properties
 *.keystore
 *.p12
 *.pfx
+csr-config.json
+crashstystics-services.json
 
 # Сборочные артефакты и бинарники (APK/AAB выкладываются в Releases)
 *.apk
