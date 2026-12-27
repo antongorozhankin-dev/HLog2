@@ -24,7 +24,9 @@ WAVEFORM_BUCKETS = 260
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 UPLOAD_CHUNK = 256 * 1024
 UPLOAD_SUFFIXES = (".wav",)
-HINTS_FILE = "hints.jsonl"
+HISTORY_FILE = "label_events.jsonl"
+APP_LEASE_SECONDS = 900
+REQUEST_CACHE_SECONDS = 600
 LANGUAGES = ("ru", "en")
 DEFAULT_LANGUAGE = "ru"
 _MAX_UPLOAD_NAME = 180
@@ -102,6 +104,12 @@ def _localize_label_error(message: str, language: str) -> str:
     return message
 
 
+def _header_text(value: object, limit: int = 128) -> str:
+    """Strips control characters and limits untrusted client metadata."""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", str(value or "")).strip()
+    return text[:limit]
+
+
 def _looks_like_wav(path: Path) -> bool:
     try:
         with path.open("rb") as handle:
@@ -117,6 +125,8 @@ class LabelerState:
         self.lock = threading.Lock()
         self.upload_lock = threading.Lock()
         self.waveforms: dict[int, list[float]] = {}
+        self.leases: dict[int, tuple[str, float]] = {}
+        self.request_cache: dict[str, tuple[float, dict]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -131,37 +141,6 @@ class LabelerState:
             for row in prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
             if "id" in row
         }
-        self.hints: dict[int, dict] = self._load_hints()
-
-    def _load_hints(self) -> dict[int, dict]:
-        """Loads optional model suggestions. Hints never become labels."""
-        hints: dict[int, dict] = {}
-        for row in prepare.read_jsonl(self.dataset / HINTS_FILE):
-            if "id" not in row:
-                continue
-            try:
-                cid = int(row["id"])
-            except (TypeError, ValueError):
-                continue
-            callsigns = row.get("callsigns")
-            if not isinstance(callsigns, list):
-                callsigns = []
-            callsigns = [
-                str(item).strip() for item in callsigns if str(item).strip()
-            ]
-            callsign = str(row.get("callsign") or ",".join(callsigns)).strip()
-            confidence = row.get("confidence")
-            try:
-                confidence = float(confidence) if confidence is not None else None
-            except (TypeError, ValueError):
-                confidence = None
-            hints[cid] = {
-                "callsign": callsign,
-                "callsigns": callsigns,
-                "raw": str(row.get("raw") or ""),
-                "confidence": confidence,
-            }
-        return hints
 
     def reload(self) -> None:
         """Re-reads candidates and labels after new recordings were imported."""
@@ -179,7 +158,6 @@ class LabelerState:
                 for row in prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
                 if "id" in row
             }
-            self.hints = self._load_hints()
             self.waveforms = {}
 
     def add_upload(self, path: Path) -> dict:
@@ -299,7 +277,6 @@ class LabelerState:
                     label.get("recorderCallsign")
                     or candidate.get("recorderCallsign", "")
                 ),
-                "hint": self.hints.get(cid),
                 "waveform": self._waveform(cid, candidate),
             },
             "recent": self.recent(),
@@ -332,20 +309,120 @@ class LabelerState:
         self.waveforms[cid] = peaks
         return peaks
 
+    def app_clip_payload(self, cid: int) -> dict:
+        candidate = self.by_id[cid]
+        label = self.labels.get(cid, {})
+        return {
+            "id": cid,
+            "deviceModel": candidate.get("deviceModel", ""),
+            "startMs": int(candidate.get("startMs") or 0),
+            "endMs": int(candidate.get("endMs") or 0),
+            "durationMs": int(candidate.get("durationMs") or 0),
+            "clipStartUtcMs": int(candidate.get("clipStartUtcMs") or 0),
+            "status": label.get("status", ""),
+            "callsign": label.get("callsign", ""),
+            "callsigns": label.get("callsigns", []),
+            "tokens": label.get("tokens", []),
+            "language": label.get("language") or candidate.get("language", ""),
+            "recorderCallsign": (
+                label.get("recorderCallsign")
+                or candidate.get("recorderCallsign", "")
+            ),
+            "waveform": self._waveform(cid, candidate),
+        }
+
+    def _prune_leases(self, now: float) -> None:
+        expired = [
+            cid for cid, (_, expires) in self.leases.items() if expires <= now
+        ]
+        for cid in expired:
+            self.leases.pop(cid, None)
+
+    def next_clip(self, device: str, now: float | None = None) -> dict:
+        """Leases the next unlabelled clip for the mobile app."""
+        now = time.time() if now is None else now
+        with self.lock:
+            self._prune_leases(now)
+            chosen: int | None = None
+            for cid in self.order:
+                if cid in self.labels:
+                    continue
+                lease = self.leases.get(cid)
+                if lease is None or lease[0] == device:
+                    chosen = cid
+                    break
+            if chosen is None:
+                busy = any(cid not in self.labels for cid in self.order)
+                return {
+                    "ok": True,
+                    "clip": None,
+                    "counts": self.counts(),
+                    "busy": busy,
+                }
+            expires = now + APP_LEASE_SECONDS
+            self.leases[chosen] = (device, expires)
+            return {
+                "ok": True,
+                "clip": self.app_clip_payload(chosen),
+                "counts": self.counts(),
+                "leaseExpiresAt": int(expires * 1000),
+            }
+
+    def clip_state(self, cid: int) -> dict:
+        """Returns one clip with its current label for re-labelling."""
+        if cid not in self.by_id or cid not in self.index_of:
+            raise ValueError("неверный номер клипа")
+        with self.lock:
+            return {
+                "ok": True,
+                "clip": self.app_clip_payload(cid),
+                "counts": self.counts(),
+            }
+
+    def recent_payload(self, limit: int = 12) -> dict:
+        limit = max(1, min(int(limit), 50))
+        with self.lock:
+            return {"ok": True, "recent": self.recent(limit)}
+
+    def _append_history(self, event: dict) -> None:
+        path = self.dataset / HISTORY_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, ensure_ascii=False))
+            handle.write("\n")
+            handle.flush()
+
     def save(
         self,
         index: int,
         status: str,
         text: str,
         language: str = DEFAULT_LANGUAGE,
+        meta: dict | None = None,
     ) -> dict:
         if status not in ("labeled", "noise", "skip"):
             raise ValueError("неизвестный статус")
         if not 0 <= index < self.total:
             raise ValueError("неверный номер клипа")
         language = _language(language, DEFAULT_LANGUAGE)
+        meta = meta or {}
         cid = self.order[index]
         candidate = self.by_id[cid]
+
+        request_id = _header_text(meta.get("requestId", ""), 80)
+        cache_key = f"{meta.get('device', '')}:{request_id}" if request_id else ""
+        if cache_key:
+            now = time.time()
+            with self.lock:
+                cached = self.request_cache.get(cache_key)
+                if cached and now - cached[0] < REQUEST_CACHE_SECONDS:
+                    result = dict(cached[1])
+                    result["counts"] = self.counts()
+                    result["recent"] = self.recent()
+                    return result
+                for key in list(self.request_cache):
+                    if now - self.request_cache[key][0] >= REQUEST_CACHE_SECONDS:
+                        self.request_cache.pop(key, None)
 
         if status == "labeled":
             callsigns, tokens = vocab.parse_labels(text)
@@ -369,19 +446,43 @@ class LabelerState:
             "labeledAt": int(time.time() * 1000),
         }
         with self.lock:
+            previous = self.labels.get(cid)
             self.labels[cid] = row
             rows = sorted(self.labels.values(), key=lambda item: int(item["id"]))
             prepare.write_jsonl_atomic(self.dataset / prepare.MANIFEST_FILE, rows)
-        return {
-            "ok": True,
-            "callsign": callsign,
-            "callsigns": callsigns,
-            "tokens": tokens,
-            "language": language,
-            "counts": self.counts(),
-            "recent": self.recent(),
-            "nextIndex": self.next_unprocessed(index),
-        }
+            self.leases.pop(cid, None)
+            self._append_history(
+                {
+                    "at": row["labeledAt"],
+                    "id": cid,
+                    "source": _header_text(meta.get("source", "web"), 16) or "web",
+                    "device": _header_text(meta.get("device", ""), 64),
+                    "deviceModel": _header_text(meta.get("deviceModel", ""), 120),
+                    "android": _header_text(meta.get("android", ""), 64),
+                    "appVersion": _header_text(meta.get("appVersion", ""), 32),
+                    "ip": _header_text(meta.get("ip", ""), 64),
+                    "requestId": request_id,
+                    "previous": previous,
+                    "row": row,
+                }
+            )
+            result = {
+                "ok": True,
+                "clipId": cid,
+                "callsign": callsign,
+                "callsigns": callsigns,
+                "tokens": tokens,
+                "language": language,
+                "replaced": previous is not None,
+                "counts": self.counts(),
+                "recent": self.recent(),
+                "nextIndex": self.next_unprocessed(index),
+            }
+            if cache_key:
+                self.request_cache[cache_key] = (time.time(), dict(result))
+                while len(self.request_cache) > 500:
+                    self.request_cache.pop(next(iter(self.request_cache)))
+        return result
 
 
 class LabelerServer(ThreadingHTTPServer):
@@ -409,6 +510,31 @@ class LabelerHandler(BaseHTTPRequestHandler):
                 index = int(query["i"][0]) if "i" in query else None
                 self._send_json(self.server.state.state_payload(index))
                 return
+            if parsed.path == "/api/app/next":
+                query = parse_qs(parsed.query)
+                device = _header_text(
+                    self.headers.get("X-Hlog2-Device", "")
+                    or query.get("device", [""])[0],
+                    64,
+                ) or "unknown"
+                self._send_json(self.server.state.next_clip(device))
+                return
+            if parsed.path == "/api/app/clip":
+                query = parse_qs(parsed.query)
+                try:
+                    cid = int(query.get("id", [""])[0])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("неверный номер клипа") from exc
+                self._send_json(self.server.state.clip_state(cid))
+                return
+            if parsed.path == "/api/app/recent":
+                query = parse_qs(parsed.query)
+                try:
+                    limit = int(query.get("limit", ["12"])[0])
+                except (TypeError, ValueError):
+                    limit = 12
+                self._send_json(self.server.state.recent_payload(limit))
+                return
             match = re.fullmatch(r"/clip/(\d+)\.wav", parsed.path)
             if match:
                 self._send_clip(int(match.group(1)))
@@ -420,8 +546,41 @@ class LabelerHandler(BaseHTTPRequestHandler):
             self.send_error(404)
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except (ValueError, TypeError) as exc:
+            self._send_json({"error": str(exc)}, status=400)
         except Exception as exc:  # pragma: no cover - defensive
             self._send_json({"error": str(exc)}, status=500)
+
+    def _client_ip(self) -> str:
+        real_ip = _header_text(self.headers.get("X-Real-IP", ""), 64)
+        if real_ip:
+            return real_ip
+        forwarded = self.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
+        if forwarded:
+            return _header_text(forwarded, 64)
+        try:
+            return str(self.client_address[0])[:64]
+        except (IndexError, TypeError):
+            return ""
+
+    def _app_meta(self, body: dict | None = None) -> dict:
+        body = body or {}
+        device = _header_text(self.headers.get("X-Hlog2-Device", ""), 64)
+        if not device:
+            device = _header_text(body.get("deviceId", ""), 64)
+        return {
+            "source": "app",
+            "device": device or "unknown",
+            "deviceModel": _header_text(
+                self.headers.get("X-Hlog2-Device-Model", ""), 120
+            ),
+            "android": _header_text(self.headers.get("X-Hlog2-Android", ""), 64),
+            "appVersion": _header_text(
+                self.headers.get("X-Hlog2-App-Version", ""), 32
+            ),
+            "ip": self._client_ip(),
+            "requestId": _header_text(body.get("requestId", ""), 80),
+        }
 
     def do_POST(self) -> None:  # noqa: N802 - base API
         parsed = urlparse(self.path)
@@ -436,7 +595,37 @@ class LabelerHandler(BaseHTTPRequestHandler):
                 text = str(body.get("callsign", ""))
                 language = _language(body.get("language"), DEFAULT_LANGUAGE)
                 self._send_json(
-                    self.server.state.save(index, status, text, language)
+                    self.server.state.save(
+                        index,
+                        status,
+                        text,
+                        language,
+                        {
+                            "source": "web",
+                            "ip": self._client_ip(),
+                        },
+                    )
+                )
+                return
+            if parsed.path == "/api/app/label":
+                try:
+                    cid = int(body.get("clipId", body.get("id")))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("неверный номер клипа") from exc
+                index = self.server.state.index_of.get(cid)
+                if index is None:
+                    raise ValueError("неверный номер клипа")
+                status = str(body.get("status", ""))
+                text = str(body.get("callsign", ""))
+                language = _language(body.get("language"), DEFAULT_LANGUAGE)
+                self._send_json(
+                    self.server.state.save(
+                        index,
+                        status,
+                        text,
+                        language,
+                        self._app_meta(body),
+                    )
                 )
                 return
             if parsed.path == "/api/parse":

@@ -28,6 +28,7 @@ import net.slvrprojects.hlog2.R
 enum class MainTab {
     RECOGNITION,
     SAMPLES,
+    LABELING,
 }
 
 @Composable
@@ -84,6 +85,12 @@ private fun MainBottomBar(
                 title = stringResource(R.string.tab_samples),
                 selected = activeTab == MainTab.SAMPLES,
                 onClick = { onTabSelected(MainTab.SAMPLES) },
+                modifier = Modifier.weight(1f),
+            )
+            MainTabItem(
+                title = stringResource(R.string.tab_labeling),
+                selected = activeTab == MainTab.LABELING,
+                onClick = { onTabSelected(MainTab.LABELING) },
                 modifier = Modifier.weight(1f),
             )
         }

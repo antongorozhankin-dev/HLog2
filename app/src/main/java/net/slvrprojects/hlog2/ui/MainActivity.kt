@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     }
     private val recognitionViewModel: RecognitionViewModel by viewModels { viewModelFactory }
     private val captureViewModel: CaptureViewModel by viewModels { viewModelFactory }
+    private val labelingViewModel: LabelingViewModel by viewModels { viewModelFactory }
     private val updateViewModel: UpdateViewModel by viewModels { viewModelFactory }
 
     override fun onResume() {
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
                     when (activeTab) {
                         MainTab.RECOGNITION -> RecognitionScreen(recognitionViewModel)
                         MainTab.SAMPLES -> ListenerScreen(captureViewModel)
+                        MainTab.LABELING -> LabelingScreen(labelingViewModel)
                     }
                 }
 

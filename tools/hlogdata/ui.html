@@ -134,47 +134,6 @@
   button.ghost { background: transparent; }
   button.warn { color: var(--warn); }
   #play { min-width: 108px; }
-  .model-hint {
-    margin-top: 12px;
-    padding: 10px 12px;
-    border: 1px dashed #3a4c66;
-    border-radius: 8px;
-    background: #171e29;
-  }
-  .model-hint .hint-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .model-hint .hint-label {
-    font-size: 12px;
-    letter-spacing: .03em;
-    text-transform: uppercase;
-    color: var(--blue);
-  }
-  .model-hint .hint-copy {
-    padding: 4px 9px;
-    font-size: 12px;
-    line-height: 1.25;
-    background: transparent;
-    border-color: #3a4c66;
-    color: var(--blue);
-  }
-  .model-hint .hint-copy:hover { border-color: var(--blue); }
-  .model-hint .hint-copy.copied { border-color: var(--accent); color: var(--accent); }
-  .model-hint .hint-copy.failed { border-color: var(--error); color: var(--error); }
-  .model-hint .hint-value {
-    margin-top: 4px;
-    font: 700 20px/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    letter-spacing: .05em;
-    color: var(--text);
-    word-break: break-word;
-  }
-  .model-hint.empty .hint-value { color: var(--muted); font-weight: 500; font-size: 14px; }
-  .model-hint .hint-meta { margin-top: 4px; font-size: 12px; color: var(--muted); word-break: break-word; }
-  .model-hint .hint-note { margin-top: 5px; font-size: 12.5px; color: var(--warn); }
   input[type=text] {
     width: 100%;
     font: 600 24px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -338,17 +297,6 @@
         <label class="small muted"><input type="checkbox" id="autoplay" checked> <span data-i18n="autoplay">автовоспроизведение</span></label>
       </div>
 
-      <div class="model-hint" id="modelHint" hidden>
-        <div class="hint-head">
-          <div class="hint-label" data-i18n="hintLabel">Подсказка текущей модели — не метка</div>
-          <button class="hint-copy" id="modelHintCopy" type="button" hidden
-                  title="Скопировать подсказку в буфер обмена" data-i18n-title="hintCopyTitle"><span data-i18n="hintCopy">Скопировать</span></button>
-        </div>
-        <div class="hint-value" id="modelHintValue"></div>
-        <div class="hint-meta" id="modelHintMeta"></div>
-        <div class="hint-note" data-i18n="hintNote">Поле ввода не заполняется автоматически. Послушай клип и введи позывной сам — подсказка может ошибаться.</div>
-      </div>
-
       <input type="text" id="callsign" autocomplete="off" autocapitalize="characters"
              spellcheck="false" placeholder="R2ZIH или Роман два Зинаида Иван Харитон; двое — через запятую" data-i18n-placeholder="placeholder">
       <div class="tokens" id="tokens"></div>
@@ -433,16 +381,6 @@
       waveTitle: 'Клик — перейти к месту',
       rateTitle: 'Скорость',
       autoplay: 'автовоспроизведение',
-      hintLabel: 'Подсказка текущей модели — не метка',
-      hintCopy: 'Скопировать',
-      hintCopyTitle: 'Скопировать подсказку в буфер обмена',
-      hintCopied: 'Скопировано',
-      hintFailed: 'Не удалось',
-      hintEmpty: 'модель не выделила позывной',
-      hintConfidence: 'уверенность {percent}%',
-      hintRaw: 'сырой выход: {raw}',
-      hintMetaSep: ' · ',
-      hintNote: 'Поле ввода не заполняется автоматически. Послушай клип и введи позывной сам — подсказка может ошибаться.',
       placeholder: 'R2ZIH или Роман два Зинаида Иван Харитон; двое — через запятую',
       save: 'Сохранить и далее <span class="small">Enter</span>',
       noise: 'Нет позывного <span class="small">N</span>',
@@ -503,16 +441,6 @@
       waveTitle: 'Click to seek',
       rateTitle: 'Speed',
       autoplay: 'autoplay',
-      hintLabel: 'Current model suggestion — not a label',
-      hintCopy: 'Copy',
-      hintCopyTitle: 'Copy suggestion to clipboard',
-      hintCopied: 'Copied',
-      hintFailed: 'Failed',
-      hintEmpty: 'model did not extract a callsign',
-      hintConfidence: 'confidence {percent}%',
-      hintRaw: 'raw output: {raw}',
-      hintMetaSep: ' · ',
-      hintNote: 'The input field is not filled automatically. Listen to the clip and type the callsign yourself — the suggestion may be wrong.',
       placeholder: 'R2ZIH or Romeo Two Zulu India Hotel; two callsigns — comma-separated',
       save: 'Save and next <span class="small">Enter</span>',
       noise: 'No callsign <span class="small">N</span>',
@@ -594,8 +522,6 @@
   let state = null;
   let index = 0;
   let parseTimer = null;
-  let hintCopyText = '';
-  let hintCopyTimer = null;
   let uploadStatus = null;
 
   const fmtSeconds = (seconds) => {
@@ -732,91 +658,6 @@
     });
   }
 
-  function resetHintCopyButton() {
-    clearTimeout(hintCopyTimer);
-    hintCopyTimer = null;
-    const button = $('modelHintCopy');
-    button.textContent = t('hintCopy');
-    button.classList.remove('copied', 'failed');
-  }
-
-  async function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch (_) {
-        // Fall through to the legacy execCommand path.
-      }
-    }
-    try {
-      const area = document.createElement('textarea');
-      area.value = text;
-      area.setAttribute('readonly', '');
-      area.style.position = 'fixed';
-      area.style.top = '-1000px';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      const ok = document.execCommand('copy');
-      area.remove();
-      return ok;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function renderModelHint(hint) {
-    const box = $('modelHint');
-    const copyButton = $('modelHintCopy');
-    if (!hint) {
-      box.hidden = true;
-      $('modelHintValue').textContent = '';
-      $('modelHintMeta').textContent = '';
-      box.classList.add('empty');
-      hintCopyText = '';
-      copyButton.hidden = true;
-      resetHintCopyButton();
-      return;
-    }
-    box.hidden = false;
-    const callsigns = (hint.callsigns && hint.callsigns.length)
-      ? hint.callsigns.map((item) => String(item).trim()).filter(Boolean)
-      : (hint.callsign ? String(hint.callsign).split(',').map((item) => item.trim()).filter(Boolean) : []);
-    if (callsigns.length) {
-      $('modelHintValue').textContent = callsigns.join(' · ');
-      hintCopyText = callsigns.join(',');
-      copyButton.hidden = false;
-      box.classList.remove('empty');
-    } else {
-      $('modelHintValue').textContent = t('hintEmpty');
-      hintCopyText = '';
-      copyButton.hidden = true;
-      box.classList.add('empty');
-    }
-    resetHintCopyButton();
-    const meta = [];
-    if (typeof hint.confidence === 'number' && isFinite(hint.confidence)) {
-      meta.push(t('hintConfidence', { percent: Math.round(hint.confidence * 100) }));
-    }
-    if (hint.raw) meta.push(t('hintRaw', { raw: hint.raw }));
-    $('modelHintMeta').textContent = meta.join(t('hintMetaSep'));
-  }
-
-  $('modelHintCopy').addEventListener('click', async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (!hintCopyText) return;
-    const button = $('modelHintCopy');
-    const ok = await copyText(hintCopyText);
-    clearTimeout(hintCopyTimer);
-    button.textContent = ok ? t('hintCopied') : t('hintFailed');
-    button.classList.toggle('copied', ok);
-    button.classList.toggle('failed', !ok);
-    hintCopyTimer = setTimeout(() => resetHintCopyButton(), 1500);
-    button.blur();
-  });
-
   function renderClipTexts() {
     const clip = state && state.clip;
     const badge = $('statusBadge');
@@ -864,7 +705,6 @@
       $('recorder').hidden = true;
       $('statusBadge').hidden = true;
       renderWaveform([], 0);
-      renderModelHint(null);
       input.value = '';
       renderTokens([]);
       $('parseHint').textContent = '';
@@ -876,7 +716,6 @@
       return;
     }
     renderWaveform(clip.waveform, clip.durationMs);
-    renderModelHint(clip.hint || null);
     input.value = clip.callsign || '';
     renderTokens(clip.tokens || []);
     $('parseHint').textContent = '';
@@ -1133,7 +972,6 @@
     if (state) {
       renderCounts(state.counts);
       renderRecent(state.recent);
-      renderModelHint(state.clip ? state.clip.hint : null);
       renderClipTexts();
       if (input.value.trim()) parsePreview();
       else {

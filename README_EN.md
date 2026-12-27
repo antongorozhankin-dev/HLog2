@@ -254,17 +254,11 @@ training/.venv/bin/python -m training.hlog2train train \
     --workers 2 --patience 30 --device auto
 training/.venv/bin/python -m training.hlog2train export \
     --run runs/exp1 --out export/callsign --quantize --verify
-training/.venv/bin/python -m training.hlog2train hints \
-    --dataset dataset --export export/callsign
 ```
 
-The `hints` command runs the local model over dataset clips and writes
-`dataset/hints.jsonl` — suggestions for the web labeler. These are only model
-proposals: they do not fill the input field, do not enter `manifest.jsonl`,
-and only callsigns confirmed by a human go into training. A hint can be copied
-to the clipboard with the “Copy” button and pasted into the input field
-manually. The model itself stays local and is not uploaded to the labeler
-server.
+Model hints have been removed from the labeler: the input field is not filled
+automatically, and only callsigns confirmed by a human go into training. The
+model itself stays local and is not uploaded to the labeler server.
 
 Tests:
 

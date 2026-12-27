@@ -26,6 +26,8 @@ class Hlog2ViewModelFactory(
                 container.localSampleServer,
             )
 
+            modelClass.isAssignableFrom(LabelingViewModel::class.java) -> LabelingViewModel(app)
+
             modelClass.isAssignableFrom(UpdateViewModel::class.java) -> UpdateViewModel(
                 app,
                 container.settings,

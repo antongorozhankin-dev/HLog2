@@ -74,16 +74,21 @@ class LabelerServerTest(unittest.TestCase):
         self.server.server_close()
         self._tmp.cleanup()
 
-    def _get(self, path: str) -> tuple[int, bytes, dict]:
-        request = urllib.request.Request(self.base + path)
+    def _get(self, path: str, headers: dict | None = None) -> tuple[int, bytes, dict]:
+        request = urllib.request.Request(self.base + path, headers=headers or {})
         with urllib.request.urlopen(request, timeout=5) as response:
             return response.status, response.read(), dict(response.headers)
 
-    def _post(self, path: str, payload: dict) -> tuple[int, dict]:
+    def _post(
+        self, path: str, payload: dict, headers: dict | None = None
+    ) -> tuple[int, dict]:
+        request_headers = {"Content-Type": "application/json"}
+        if headers:
+            request_headers.update(headers)
         request = urllib.request.Request(
             self.base + path,
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=request_headers,
             method="POST",
         )
         try:
@@ -123,10 +128,9 @@ class LabelerServerTest(unittest.TestCase):
         page = body.decode("utf-8")
         self.assertIn("разметка", page)
         self.assertIn("Если не уверены — не жмите ничего", page)
-        self.assertIn("Подсказка текущей модели", page)
-        self.assertIn("Поле ввода не заполняется автоматически", page)
-        self.assertIn('id="modelHintCopy"', page)
-        self.assertIn("Скопировать подсказку в буфер обмена", page)
+        self.assertNotIn("Подсказка текущей модели", page)
+        self.assertNotIn('id="modelHint"', page)
+        self.assertNotIn('id="modelHintCopy"', page)
         self.assertIn('id="langTrack"', page)
         self.assertIn("EN — English", page)
         self.assertIn("callsign labeling", page)
@@ -145,9 +149,9 @@ class LabelerServerTest(unittest.TestCase):
         self.assertEqual(payload["counts"]["durationMs"], 400)
         self.assertEqual(payload["counts"]["labeledDurationMs"], 0)
 
-    def test_model_hint_is_suggestion_only(self) -> None:
+    def test_hints_are_not_exposed_or_saved(self) -> None:
         prepare.write_jsonl_atomic(
-            self.dataset / labeler.HINTS_FILE,
+            self.dataset / "hints.jsonl",
             [
                 {
                     "id": 1,
@@ -156,37 +160,22 @@ class LabelerServerTest(unittest.TestCase):
                     "raw": "R2ZIHX",
                     "confidence": 0.75,
                 },
-                {"id": 2, "callsigns": ["", " UT7FA "], "confidence": None},
-                {"id": "bad", "callsign": "X"},
             ],
         )
         self.state.reload()
 
         _, body, _ = self._get("/api/state?i=0")
         clip = json.loads(body)["clip"]
-        self.assertEqual(clip["callsign"], "")
-        self.assertEqual(clip["status"], "")
-        self.assertEqual(
-            clip["hint"],
-            {
-                "callsign": "R2ZIH",
-                "callsigns": ["R2ZIH"],
-                "raw": "R2ZIHX",
-                "confidence": 0.75,
-            },
-        )
+        self.assertNotIn("hint", clip)
 
-        _, body, _ = self._get("/api/state?i=1")
-        hint = json.loads(body)["clip"]["hint"]
-        self.assertEqual(hint["callsigns"], ["UT7FA"])
-        self.assertIsNone(hint["confidence"])
+        _, body, _ = self._get("/api/app/next", {"X-Hlog2-Device": "dev-hint"})
+        self.assertNotIn("hint", json.loads(body)["clip"])
 
         self._post(
             "/api/label", {"i": 0, "status": "labeled", "callsign": "UT7FA"}
         )
         rows = prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
         self.assertEqual(rows[0]["callsign"], "UT7FA")
-        self.assertEqual(rows[0]["callsigns"], ["UT7FA"])
         self.assertNotIn("hint", rows[0])
         self.assertNotIn("modelSuggestion", rows[0])
         self.assertNotIn("R2ZIH", json.dumps(rows[0], ensure_ascii=False))
@@ -482,6 +471,224 @@ class LabelerServerTest(unittest.TestCase):
         status, payload = self._upload("notes.txt", b"hello")
         self.assertEqual(status, 400)
         self.assertIn("WAV", payload["error"])
+
+
+    def test_app_next_leases_clips_between_devices(self) -> None:
+        status, body, _ = self._get(
+            "/api/app/next", {"X-Hlog2-Device": "device-a"}
+        )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(payload["clip"]["id"], 1)
+        self.assertEqual(payload["counts"]["remaining"], 2)
+        self.assertTrue(payload["clip"]["waveform"])
+        self.assertNotIn("hint", payload["clip"])
+
+        _, body, _ = self._get(
+            "/api/app/next", {"X-Hlog2-Device": "device-b"}
+        )
+        self.assertEqual(json.loads(body)["clip"]["id"], 2)
+
+    def test_app_next_same_device_keeps_lease(self) -> None:
+        _, first, _ = self._get("/api/app/next", {"X-Hlog2-Device": "device-a"})
+        _, second, _ = self._get("/api/app/next", {"X-Hlog2-Device": "device-a"})
+        self.assertEqual(
+            json.loads(first)["clip"]["id"], json.loads(second)["clip"]["id"]
+        )
+
+    def test_app_next_busy_when_all_leased(self) -> None:
+        self._get("/api/app/next", {"X-Hlog2-Device": "device-a"})
+        self._get("/api/app/next", {"X-Hlog2-Device": "device-b"})
+        status, body, _ = self._get(
+            "/api/app/next", {"X-Hlog2-Device": "device-c"}
+        )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertIsNone(payload["clip"])
+        self.assertTrue(payload["busy"])
+
+    def test_app_next_none_when_all_labeled(self) -> None:
+        self._post(
+            "/api/app/label",
+            {"clipId": 1, "status": "noise", "callsign": "", "language": "ru"},
+            {"X-Hlog2-Device": "device-a"},
+        )
+        self._post(
+            "/api/app/label",
+            {"clipId": 2, "status": "noise", "callsign": "", "language": "ru"},
+            {"X-Hlog2-Device": "device-a"},
+        )
+        _, body, _ = self._get("/api/app/next", {"X-Hlog2-Device": "device-a"})
+        payload = json.loads(body)
+        self.assertIsNone(payload["clip"])
+        self.assertFalse(payload["busy"])
+        self.assertEqual(payload["counts"]["remaining"], 0)
+
+    def test_app_label_saves_and_writes_audit_event(self) -> None:
+        headers = {
+            "X-Hlog2-Device": "install-uuid-1",
+            "X-Hlog2-Device-Model": "Xiaomi 22101316UCP",
+            "X-Hlog2-Android": "14",
+            "X-Hlog2-App-Version": "0.8.12/28",
+            "X-Real-IP": "203.0.113.5",
+        }
+        status, payload = self._post(
+            "/api/app/label",
+            {
+                "clipId": 1,
+                "status": "labeled",
+                "callsign": "R2ZIH",
+                "language": "ru",
+                "requestId": "req-1",
+            },
+            headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["clipId"], 1)
+        self.assertEqual(payload["callsign"], "R2ZIH")
+        self.assertFalse(payload["replaced"])
+        self.assertEqual(payload["counts"]["labeled"], 1)
+
+        rows = prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], 1)
+        self.assertEqual(rows[0]["callsign"], "R2ZIH")
+        self.assertEqual(rows[0]["tokens"], list("R2ZIH"))
+
+        history = prepare.read_jsonl(self.dataset / labeler.HISTORY_FILE)
+        self.assertEqual(len(history), 1)
+        event = history[0]
+        self.assertEqual(event["source"], "app")
+        self.assertEqual(event["id"], 1)
+        self.assertEqual(event["device"], "install-uuid-1")
+        self.assertEqual(event["deviceModel"], "Xiaomi 22101316UCP")
+        self.assertEqual(event["android"], "14")
+        self.assertEqual(event["appVersion"], "0.8.12/28")
+        self.assertEqual(event["ip"], "203.0.113.5")
+        self.assertEqual(event["requestId"], "req-1")
+        self.assertIsNone(event["previous"])
+        self.assertEqual(event["row"]["callsign"], "R2ZIH")
+
+    def test_app_relabel_overwrites_and_records_previous(self) -> None:
+        headers = {"X-Hlog2-Device": "device-a"}
+        self._post(
+            "/api/app/label",
+            {"clipId": 1, "status": "noise", "callsign": "", "language": "ru"},
+            headers,
+        )
+        status, payload = self._post(
+            "/api/app/label",
+            {
+                "clipId": 1,
+                "status": "labeled",
+                "callsign": "ua3abc",
+                "language": "en",
+            },
+            headers,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["replaced"])
+        self.assertEqual(payload["callsign"], "UA3ABC")
+        self.assertEqual(payload["counts"]["labeled"], 1)
+        self.assertEqual(payload["counts"]["noise"], 0)
+
+        rows = prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["callsign"], "UA3ABC")
+        self.assertEqual(rows[0]["language"], "en")
+
+        history = prepare.read_jsonl(self.dataset / labeler.HISTORY_FILE)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[1]["previous"]["status"], "noise")
+        self.assertEqual(history[1]["row"]["callsign"], "UA3ABC")
+
+    def test_app_label_is_idempotent_by_request_id(self) -> None:
+        headers = {"X-Hlog2-Device": "device-a"}
+        body = {
+            "clipId": 1,
+            "status": "labeled",
+            "callsign": "R2ZIH",
+            "language": "ru",
+            "requestId": "same-request",
+        }
+        first = self._post("/api/app/label", body, headers)
+        second = self._post("/api/app/label", body, headers)
+        self.assertEqual(first[0], 200)
+        self.assertEqual(second[0], 200)
+        self.assertEqual(first[1]["callsign"], second[1]["callsign"])
+        history = prepare.read_jsonl(self.dataset / labeler.HISTORY_FILE)
+        self.assertEqual(len(history), 1)
+
+    def test_app_clip_and_recent_support_relabel(self) -> None:
+        headers = {"X-Hlog2-Device": "device-a"}
+        self._post(
+            "/api/app/label",
+            {
+                "clipId": 1,
+                "status": "labeled",
+                "callsign": "R2ZIH",
+                "language": "ru",
+            },
+            headers,
+        )
+        status, body, _ = self._get("/api/app/clip?id=1", headers)
+        self.assertEqual(status, 200)
+        clip = json.loads(body)["clip"]
+        self.assertEqual(clip["id"], 1)
+        self.assertEqual(clip["callsign"], "R2ZIH")
+        self.assertEqual(clip["status"], "labeled")
+        self.assertTrue(clip["waveform"])
+
+        status, body, _ = self._get("/api/app/recent?limit=5", headers)
+        self.assertEqual(status, 200)
+        recent = json.loads(body)["recent"]
+        self.assertEqual(recent[0]["id"], 1)
+        self.assertEqual(recent[0]["callsign"], "R2ZIH")
+
+    def test_app_unknown_clip_rejected(self) -> None:
+        status, payload = self._post(
+            "/api/app/label",
+            {"clipId": 42, "status": "noise"},
+            {"X-Hlog2-Device": "device-a"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("клип", payload["error"])
+
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._get("/api/app/clip?id=42")
+        self.assertEqual(ctx.exception.code, 400)
+
+    def test_app_label_rejects_invalid_callsign_and_status(self) -> None:
+        headers = {"X-Hlog2-Device": "device-a"}
+        status, payload = self._post(
+            "/api/app/label",
+            {"clipId": 1, "status": "labeled", "callsign": ""},
+            headers,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("позывн", payload["error"])
+
+        status, _ = self._post(
+            "/api/app/label",
+            {"clipId": 1, "status": "unknown"},
+            headers,
+        )
+        self.assertEqual(status, 400)
+
+        self.assertEqual(
+            prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE), []
+        )
+        self.assertEqual(
+            prepare.read_jsonl(self.dataset / labeler.HISTORY_FILE), []
+        )
+
+    def test_web_save_writes_audit_event(self) -> None:
+        self._post("/api/label", {"i": 0, "status": "noise"})
+        history = prepare.read_jsonl(self.dataset / labeler.HISTORY_FILE)
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["source"], "web")
+        self.assertEqual(history[0]["id"], 1)
 
 
 class EmptyDatasetTest(unittest.TestCase):
