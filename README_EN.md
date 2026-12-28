@@ -43,8 +43,10 @@ labelling a dataset.
   - share a part via “Share”, email, or upload the WAV to the labeler server
     (if configured locally), plus export all samples as a ZIP; the operator
     callsign is stored in the sidecar and sent on upload;
-  - samples successfully uploaded to the server are marked “Uploaded” in the
-    list, and “Upload all” skips already uploaded files;
+  - the list shows which samples are not uploaded to the server yet (“Not
+    uploaded”), while successfully uploaded ones are marked “Uploaded”; the
+    list header shows the pending count, and “Upload all” skips already
+    uploaded files;
   - the sample file name can be copied to the clipboard with the button next
     to it.
 - **Transferring samples to a PC without internet**: the “Sample recording”

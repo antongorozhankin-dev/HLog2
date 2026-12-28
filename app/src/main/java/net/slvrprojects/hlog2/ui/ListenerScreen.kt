@@ -637,6 +637,18 @@ private fun SamplesHeader(
             )
             TextButton(onClick = onRefresh) { Text(stringResource(R.string.action_refresh)) }
         }
+        if (count > 0) {
+            Text(
+                text = if (uploadableCount > 0) {
+                    stringResource(R.string.samples_not_uploaded_count, uploadableCount)
+                } else {
+                    stringResource(R.string.samples_all_uploaded)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (uploadableCount > 0) Color(0xFFE0C97A) else Color(0xFF6FD3A0),
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -818,14 +830,15 @@ private fun SampleRow(
                         )
                     }
                 }
-                if (info.uploaded) {
-                    Text(
-                        text = stringResource(R.string.sample_uploaded),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF6FD3A0),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                Text(
+                    text = stringResource(
+                        if (info.uploaded) R.string.sample_uploaded
+                        else R.string.sample_not_uploaded,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (info.uploaded) Color(0xFF6FD3A0) else Color(0xFFE0C97A),
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             IconButton(
                 onClick = if (uploading) onCancelUpload else onUpload,
