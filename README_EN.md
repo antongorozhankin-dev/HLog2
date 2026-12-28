@@ -220,6 +220,14 @@ up in both training and validation.
 VAD cuts a recording at its quietest point; short pauses inside a transmission
 do not split the clip.
 
+Before saving, the server validates every label: only amateur-radio callsigns
+(for example `R2ZIH`, `UA3ABC/P`, `R2ZBJ/QRP/P`) are accepted, in Latin
+spelling or phonetic notation, up to 4 callsigns separated by commas. Arbitrary
+text, profanity, extra symbols, non-callsigns, and overly long input are
+rejected with a clear error; the app applies the same check on input. The
+operator callsign is stored on upload only in a valid format. Rejected values
+never enter the dataset or label history.
+
 **The online labeler is deployed temporarily** — for the period of collecting
 and labelling the dataset. After training finishes it will be removed from the
 server, and online upload from the app and the web page will stop working. The

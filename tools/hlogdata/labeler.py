@@ -69,11 +69,14 @@ def _optional_language(value: object) -> str | None:
 
 
 def _optional_recorder_callsign(value: object) -> str | None:
-    """Normalizes the optional informational recorder callsign."""
+    """Normalizes the optional recorder callsign; drops invalid input."""
     text = re.sub(r"[\x00-\x1f\x7f]", "", str(value or "")).strip()
     if not text:
         return None
-    return text[:64]
+    try:
+        return vocab.normalize(text)
+    except vocab.LabelError:
+        return None
 
 
 def _localize_label_error(message: str, language: str) -> str:
@@ -95,6 +98,18 @@ def _localize_label_error(message: str, language: str) -> str:
         "фонетическими словами (Роман, два, Зинаида, ...)":
             "Cyrillic is not supported: type Latin letters or phonetic "
             "words (Роман, два, Зинаида, ...)",
+        "позывной должен быть в формате любительского позывного "
+        "(например, R2ZIH или UA3ABC/P)":
+            "callsign must look like an amateur radio callsign "
+            "(for example, R2ZIH or UA3ABC/P)",
+        "слишком длинный ввод (максимум 300 символов)":
+            "input is too long (300 characters max)",
+        "слишком много позывных в одной метке (максимум 4)":
+            "too many callsigns in one label (4 max)",
+        "недопустимые символы: используйте латиницу, кириллицу "
+        "для фонетики, цифры, пробел, запятую и /":
+            "invalid characters: use Latin letters, Cyrillic phonetic "
+            "words, digits, spaces, commas and /",
     }
     if message in exact:
         return exact[message]
@@ -107,6 +122,15 @@ def _localize_label_error(message: str, language: str) -> str:
 def _header_text(value: object, limit: int = 128) -> str:
     """Strips control characters and limits untrusted client metadata."""
     text = re.sub(r"[\x00-\x1f\x7f]", " ", str(value or "")).strip()
+    return text[:limit]
+
+
+def _public_metadata(value: object, limit: int, pattern: str) -> str:
+    """Keeps only allowed characters for metadata shown in the labeler."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    text = re.sub(f"[^{pattern}]", "", text)
+    if not text or vocab.is_offensive(text):
+        return ""
     return text[:limit]
 
 
@@ -425,7 +449,12 @@ class LabelerState:
                         self.request_cache.pop(key, None)
 
         if status == "labeled":
-            callsigns, tokens = vocab.parse_labels(text)
+            try:
+                callsigns, tokens = vocab.parse_labels(text)
+            except vocab.LabelError as exc:
+                raise vocab.LabelError(
+                    _localize_label_error(str(exc), language)
+                ) from exc
             callsign = ",".join(callsigns)
         else:
             callsigns, callsign, tokens = [], "", []
@@ -570,16 +599,26 @@ class LabelerHandler(BaseHTTPRequestHandler):
             device = _header_text(body.get("deviceId", ""), 64)
         return {
             "source": "app",
-            "device": device or "unknown",
-            "deviceModel": _header_text(
-                self.headers.get("X-Hlog2-Device-Model", ""), 120
+            "device": _public_metadata(device, 64, r"A-Za-z0-9._:\-") or "unknown",
+            "deviceModel": _public_metadata(
+                self.headers.get("X-Hlog2-Device-Model", ""),
+                120,
+                r"A-Za-z0-9 ._()+\-",
             ),
-            "android": _header_text(self.headers.get("X-Hlog2-Android", ""), 64),
-            "appVersion": _header_text(
-                self.headers.get("X-Hlog2-App-Version", ""), 32
+            "android": _public_metadata(
+                self.headers.get("X-Hlog2-Android", ""),
+                64,
+                r"A-Za-z0-9._\-",
+            ),
+            "appVersion": _public_metadata(
+                self.headers.get("X-Hlog2-App-Version", ""),
+                32,
+                r"A-Za-z0-9._/\-",
             ),
             "ip": self._client_ip(),
-            "requestId": _header_text(body.get("requestId", ""), 80),
+            "requestId": _public_metadata(
+                body.get("requestId", ""), 80, r"A-Za-z0-9._:\-"
+            ),
         }
 
     def do_POST(self) -> None:  # noqa: N802 - base API
@@ -688,7 +727,7 @@ class LabelerHandler(BaseHTTPRequestHandler):
             query.get("recorderCallsign", [""])[0]
             or self.headers.get("X-Hlog2-Recorder-Callsign", "")
         )
-        if name is None:
+        if name is None or vocab.is_offensive(name):
             self.close_connection = True
             self._send_json(
                 {"error": "поддерживается только WAV (16 кГц моно PCM16)"},

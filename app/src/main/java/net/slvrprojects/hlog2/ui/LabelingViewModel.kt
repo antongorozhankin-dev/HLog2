@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.slvrprojects.hlog2.R
+import net.slvrprojects.hlog2.audio.CallsignValidator
 import net.slvrprojects.hlog2.core.LabelTelemetry
 import net.slvrprojects.hlog2.core.LabelerApi
 import java.io.File
@@ -192,7 +193,9 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
     }
 
     fun onInputChange(value: String) {
-        _ui.update { it.copy(input = value.take(120), error = null) }
+        _ui.update {
+            it.copy(input = value.take(CallsignValidator.MAX_LABEL_TEXT), error = null)
+        }
     }
 
     fun setLanguage(language: String) {
@@ -214,6 +217,10 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
         val text = current.input.trim()
         if (status == "labeled" && text.isEmpty()) {
             _ui.update { it.copy(error = app.getString(R.string.labeling_need_callsign)) }
+            return
+        }
+        if (status == "labeled" && CallsignValidator.hasInvalidLabelInput(text)) {
+            _ui.update { it.copy(error = app.getString(R.string.labeling_invalid_callsign)) }
             return
         }
         val callsign = if (status == "labeled") text else ""

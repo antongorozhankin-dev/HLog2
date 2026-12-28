@@ -66,7 +66,10 @@ class PhoneticInputTest(unittest.TestCase):
         )
 
     def test_drob(self) -> None:
-        self.assertEqual(vocab.parse_label("Роман два дробь три")[0], "R2/3")
+        self.assertEqual(
+            vocab.parse_label("Роман два Зинаида Иван Харитон дробь три")[0],
+            "R2ZIH/3",
+        )
 
     def test_mixed_input_rejected(self) -> None:
         with self.assertRaises(vocab.LabelError):
@@ -87,6 +90,57 @@ class PhoneticInputTest(unittest.TestCase):
     def test_cyrillic_latin_confusion(self) -> None:
         with self.assertRaises(vocab.LabelError):
             vocab.normalize("Р2ЗИН")
+
+
+class ValidationTest(unittest.TestCase):
+    def test_valid_callsign_shapes(self) -> None:
+        for value in (
+            "R2ZIH",
+            "UA3ABC/P",
+            "RZ1AL/P",
+            "UA1ACO/1",
+            "R2ZBJ/QRP/P",
+            "A0B",
+            "R2Z/3",
+        ):
+            self.assertEqual(vocab.normalize(value), value)
+
+    def test_rejects_arbitrary_text_and_non_callsigns(self) -> None:
+        for value in (
+            "hello",
+            "R2",
+            "R2/3",
+            "ZIH",
+            "UA3ABC/",
+            "/P",
+            "R2ZIH/P/M/QRP",
+            "R2_ZIH",
+            "R2@ZIH",
+        ):
+            with self.assertRaises(vocab.LabelError, msg=value):
+                vocab.normalize(value)
+
+    def test_rejects_profanity_in_any_script(self) -> None:
+        for value in ("XYU", "HUI", "H1UI", "R2XYU", "R2SUKA", "FUCK1"):
+            with self.assertRaises(vocab.LabelError, msg=value):
+                vocab.normalize(value)
+        for value in ("хуй", "ХУЙ", "Роман два Хуй"):
+            with self.assertRaises(vocab.LabelError, msg=value):
+                vocab.parse_label(value)
+
+    def test_rejects_phonetic_profanity_result(self) -> None:
+        with self.assertRaises(vocab.LabelError):
+            vocab.parse_label("Харитон Ульяна Иван")
+
+    def test_rejects_unsupported_symbols(self) -> None:
+        with self.assertRaises(vocab.LabelError):
+            vocab.parse_labels("R2ZIH 😀")
+
+    def test_limits_label_count_and_length(self) -> None:
+        with self.assertRaises(vocab.LabelError):
+            vocab.parse_labels("R2ZIH, UA3ABC, UT7FA, UR5FT, R1AN")
+        with self.assertRaises(vocab.LabelError):
+            vocab.parse_labels("R2ZIH " * 100)
 
 
 class TokenSetTest(unittest.TestCase):

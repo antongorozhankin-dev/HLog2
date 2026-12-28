@@ -309,6 +309,39 @@ class LabelerServerTest(unittest.TestCase):
         self.assertIn("позывной", payload["error"])
         self.assertEqual(prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE), [])
 
+    def test_save_rejects_profanity_and_arbitrary_text(self) -> None:
+        for bad in ("хуй", "XYU", "H1UI", "привет", "hello world", "R2@ZIH"):
+            status, payload = self._post(
+                "/api/label", {"i": 0, "status": "labeled", "callsign": bad}
+            )
+            self.assertEqual(status, 400, bad)
+            self.assertTrue(payload["error"], bad)
+        self.assertEqual(prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE), [])
+        self.assertEqual(
+            prepare.read_jsonl(self.dataset / labeler.HISTORY_FILE), []
+        )
+
+    def test_save_rejects_valid_looking_multi_callsign_overflow(self) -> None:
+        status, payload = self._post(
+            "/api/label",
+            {
+                "i": 0,
+                "status": "labeled",
+                "callsign": "R2ZIH, UA3ABC, UT7FA, UR5FT, R1AN",
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("позывных", payload["error"])
+        self.assertEqual(prepare.read_jsonl(self.dataset / prepare.MANIFEST_FILE), [])
+
+    def test_parse_rejects_profanity_in_english(self) -> None:
+        status, payload = self._post(
+            "/api/parse", {"text": "хуй", "language": "en"}
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["ok"])
+        self.assertTrue(payload["error"])
+
     def test_save_unknown_status(self) -> None:
         status, _ = self._post("/api/label", {"i": 0, "status": "wat", "callsign": "R2ZIH"})
         self.assertEqual(status, 400)
@@ -385,6 +418,25 @@ class LabelerServerTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["clip"]["recorderCallsign"], "R2ZJT")
         candidates = prepare.read_jsonl(self.dataset / prepare.CANDIDATES_FILE)
         self.assertEqual(candidates[-1]["recorderCallsign"], "R2ZJT")
+
+    def test_upload_drops_invalid_recorder_callsign(self) -> None:
+        name = "s_20261213T125100Z_r_2000ms_test.wav"
+        status, payload = self._upload(
+            name,
+            wav_bytes(tone_clip()),
+            language="ru",
+            recorder_callsign="хуй",
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        sidecar = self.dataset / prepare.AUDIO_DIR / name.replace(".wav", ".json")
+        sidecar_data = json.loads(sidecar.read_text(encoding="utf-8"))
+        self.assertNotIn("recorderCallsign", sidecar_data)
+
+    def test_upload_rejects_offensive_name(self) -> None:
+        status, payload = self._upload("хуй.wav", wav_bytes(tone_clip()))
+        self.assertEqual(status, 400)
+        self.assertIn("WAV", payload["error"])
 
     def test_upload_rejects_unknown_language(self) -> None:
         name = "s_20261213T125500Z_r_2000ms_test.wav"
@@ -668,6 +720,20 @@ class LabelerServerTest(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("позывн", payload["error"])
+
+        for bad in ("хуй", "R2XYU", "some arbitrary text"):
+            status, payload = self._post(
+                "/api/app/label",
+                {
+                    "clipId": 1,
+                    "status": "labeled",
+                    "callsign": bad,
+                    "language": "en",
+                },
+                headers,
+            )
+            self.assertEqual(status, 400, bad)
+            self.assertTrue(payload["error"], bad)
 
         status, _ = self._post(
             "/api/app/label",

@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.slvrprojects.hlog2.R
+import net.slvrprojects.hlog2.audio.CallsignValidator
 import net.slvrprojects.hlog2.core.CaptureCore
 import net.slvrprojects.hlog2.core.LocalSampleServer
 import net.slvrprojects.hlog2.core.SampleStore
@@ -203,10 +204,15 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
         item {
             RecorderCallsignCard(
                 callsign = recorderCallsign,
-                onChange = {
-                    val limited = it.take(SampleStore.MAX_RECORDER_CHARS)
+                onChange = { raw ->
+                    val limited = raw.uppercase()
+                        .filter { ch ->
+                            ch in 'A'..'Z' || ch in '0'..'9' || ch == '/'
+                        }
+                        .take(CallsignValidator.MAX_CALLSIGN_LENGTH)
                     recorderCallsign = limited
-                    viewModel.setRecorderCallsign(limited)
+                    val normalized = CallsignValidator.normalizeCallsign(limited)
+                    viewModel.setRecorderCallsign(normalized.orEmpty())
                 },
             )
         }
@@ -390,6 +396,14 @@ private fun RecorderCallsignCard(
                 ),
             )
             Spacer(Modifier.height(6.dp))
+            if (callsign.isNotBlank() && !CallsignValidator.isValidCallsign(callsign)) {
+                Text(
+                    text = stringResource(R.string.recorder_callsign_invalid),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
                 text = stringResource(R.string.recorder_callsign_hint),
                 style = MaterialTheme.typography.bodySmall,

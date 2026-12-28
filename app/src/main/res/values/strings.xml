@@ -68,6 +68,7 @@
     <string name="recorder_callsign_title">Кто записывает</string>
     <string name="recorder_callsign_label">Позывной оператора</string>
     <string name="recorder_callsign_hint">Сохраняется в метаданных каждой записи и показывается в разметчике. Можно оставить пустым.</string>
+    <string name="recorder_callsign_invalid">Нужен любительский позывной латиницей: например, R2ZIH или UA3ABC/P. Произвольный текст не сохраняется.</string>
 
     <string name="error_low_space">Мало свободного места: нужно не меньше %1$d МБ (запись занимает около %2$d МБ в час)</string>
     <string name="error_mic_permission">Нет разрешения на использование микрофона</string>
@@ -150,6 +151,7 @@
     <string name="labeling_done">Все клипы обработаны. Можно закрыть разметку.</string>
     <string name="labeling_busy">Сейчас все клипы в работе у других разметчиков. Попробуй обновить чуть позже.</string>
     <string name="labeling_need_callsign">Введи позывной или нажми «Нет позывного».</string>
+    <string name="labeling_invalid_callsign">Нужен любительский позывной (например, R2ZIH или UA3ABC/P) латиницей или фонетикой; до 4 позывных через запятую. Произвольный текст и нецензурная лексика отклоняются.</string>
     <string name="labeling_recent_title">Последние</string>
     <string name="labeling_recent_hint">Нажми на запись или открой клип по номеру, чтобы переразметить.</string>
     <string name="labeling_open_id_label">Номер клипа</string>

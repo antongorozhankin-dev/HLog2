@@ -298,7 +298,7 @@
       </div>
 
       <input type="text" id="callsign" autocomplete="off" autocapitalize="characters"
-             spellcheck="false" placeholder="R2ZIH или Роман два Зинаида Иван Харитон; двое — через запятую" data-i18n-placeholder="placeholder">
+             maxlength="300" spellcheck="false" placeholder="R2ZIH или Роман два Зинаида Иван Харитон; двое — через запятую" data-i18n-placeholder="placeholder">
       <div class="tokens" id="tokens"></div>
       <div class="hint" id="parseHint"></div>
       <div id="error"></div>
@@ -373,7 +373,7 @@
       docTitle: 'Hlog2 — разметка позывных',
       heading: 'Hlog2 — разметка позывных',
       track: 'Дорожка',
-      sub: 'Слушай клип, введи позывной. Можно латиницей (<span class="mono">R2ZIH</span>) или фонетикой («Роман два Зинаида Иван Харитон»). Если в клипе два позывных — через запятую, в порядке звучания.',
+      sub: 'Слушай клип, введи позывной. Можно латиницей (<span class="mono">R2ZIH</span>) или фонетикой («Роман два Зинаида Иван Харитон»). Если в клипе два позывных — через запятую, в порядке звучания. Принимаются только позывные любительского формата, до 4 в одной метке; произвольный текст и нецензурная лексика отклоняются.',
       notice: '<b>Если не уверены — не жмите ничего.</b> Лучше оставить клип неразмеченным, чем сохранить догадку: неверную метку потом никто не проверит.',
       dataGoal: '<b>Ориентир по данным.</b> Для обучения нужно не менее 10 часов подтверждённой размеченной речи с позывными (status=labeled); шум, пропуски, сырые записи и подсказки модели не считаются. 5 часов — промежуточный ориентир, но обучение на нём не запускается. 10 часов — минимальный порог, а не гарантия: модель может не улучшиться на проверке или живом эфире.',
       play: '▶ Слушать',
@@ -433,7 +433,7 @@
       docTitle: 'Hlog2 — callsign labeling',
       heading: 'Hlog2 — callsign labeling',
       track: 'Track',
-      sub: 'Listen to the clip and enter the callsign. You can use Latin (<span class="mono">R2ZIH</span>) or phonetics (“Romeo Two Zulu India Hotel”). If the clip has two callsigns — separate them with commas in the order heard.',
+      sub: 'Listen to the clip and enter the callsign. You can use Latin (<span class="mono">R2ZIH</span>) or phonetics (“Romeo Two Zulu India Hotel”). If the clip has two callsigns — separate them with commas in the order heard. Only amateur-radio callsigns are accepted, up to 4 per label; arbitrary text and profanity are rejected.',
       notice: '<b>If you are not sure, do not press anything.</b> It is better to leave the clip unlabeled than to save a guess: nobody will verify a wrong label later.',
       dataGoal: '<b>Data target.</b> Training requires at least 10 hours of confirmed labelled real air traffic with callsigns (status=labeled); noise, skips, raw recordings, and model hints do not count. A 5-hour mark is an intermediate checkpoint, but training is not started there. 10 hours is a minimum threshold, not a guarantee: the model may not improve on validation or live air traffic.',
       play: '▶ Listen',

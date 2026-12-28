@@ -25,9 +25,36 @@ UNK_TOKEN = "<unk>"
 #: All model output tokens. Index 0 is the CTC blank.
 TOKENS = [BLANK_TOKEN] + LETTERS + DIGITS + SEPARATORS
 
-_CALLSIGN_RE = re.compile(r"^[A-Z0-9]+(?:/[A-Z0-9]+)*$")
+# Amateur-radio callsign shape: 1-2 letter prefix, a digit, 1-4 suffix
+# characters (at least one letter) and up to two /P, /M, /QRP, /1 suffixes.
+_CALLSIGN_RE = re.compile(
+    r"^[A-Z]{1,2}[0-9](?=[A-Z0-9]{1,4}(?:/|$))(?=[A-Z0-9]*[A-Z])"
+    r"[A-Z0-9]{1,4}(?:/[A-Z0-9]{1,4}){0,2}$"
+)
 _WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9/.\-]+")
+_ALLOWED_INPUT_RE = re.compile(r"^[A-Za-zА-Яа-яЁё0-9/\-.,;\s]+$")
 _CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
+
+#: Roots that are never acceptable in callsigns or public metadata. Matching
+#: is done after removing digits, slashes and punctuation, so ``H1UI`` is
+#: caught as well as ``HUI``.
+_LATIN_PROFANITY = (
+    "XYU", "HUY", "HUI", "HUEV", "NAHUI", "NAHUY",
+    "EBAL", "EBAN", "EBLAN", "PIZD", "PIDOR", "PEDER",
+    "BLYAD", "BLIAD", "GOVNO", "GAVNO", "MUDAK", "DOLBO",
+    "ZALUPA", "MANDA", "SUKA", "CHLEN",
+    "FUCK", "SHIT", "BITCH", "CUNT", "DICK", "COCK",
+    "PUSSY", "WHORE", "SLUT",
+)
+_CYRILLIC_PROFANITY = (
+    "ХУЙ", "ХУЯ", "ХУЕ", "ХУИ", "ПИЗД", "ЕБА", "ЕБЛ", "БЛЯД",
+    "ПИДОР", "ПЕДЕР", "ГОВНО", "ГАВНО", "МУДАК", "ДОЛБО",
+    "ЗАЛУП", "МАНДА", "СУКА", "ХУЕС",
+)
+
+#: Limits for one label submission.
+MAX_CALLSIGNS_PER_LABEL = 4
+MAX_LABEL_TEXT = 300
 
 # Russian amateur radio phonetic alphabet (Latin letters).
 RU_PHONETIC: dict[str, str] = {
@@ -150,6 +177,17 @@ def tokenize(callsign: str) -> list[str]:
     return list(callsign)
 
 
+def is_offensive(text: str) -> bool:
+    """True when text contains a blocked profane root (Latin or Cyrillic)."""
+    raw = str(text or "").upper().replace("Ё", "Е")
+    latin = "".join(ch for ch in raw if "A" <= ch <= "Z")
+    cyrillic = "".join(ch for ch in raw if "А" <= ch <= "Я")
+    return (
+        any(root in latin for root in _LATIN_PROFANITY)
+        or any(root in cyrillic for root in _CYRILLIC_PROFANITY)
+    )
+
+
 def normalize(text: str) -> str:
     """Accepts a Latin callsign and returns its canonical form."""
     value = text.strip().upper().replace(" ", "").replace("-", "")
@@ -160,10 +198,15 @@ def normalize(text: str) -> str:
             "кириллица не поддерживается: наберите латиницей или "
             "фонетическими словами (Роман, два, Зинаида, ...)"
         )
-    if not _CALLSIGN_RE.fullmatch(value):
+    if not re.fullmatch(r"[A-Z0-9/]+", value):
         raise LabelError("позывной может содержать только A-Z, 0-9 и / (суффикс)")
     if not 3 <= len(value) <= 20:
         raise LabelError("длина позывного должна быть от 3 до 20 символов")
+    if not _CALLSIGN_RE.fullmatch(value) or is_offensive(value):
+        raise LabelError(
+            "позывной должен быть в формате любительского позывного "
+            "(например, R2ZIH или UA3ABC/P)"
+        )
     return value
 
 
@@ -174,9 +217,18 @@ def parse_label(text: str) -> tuple[str, list[str]]:
     (``Роман два Зинаида Иван Харитон``, ``Romeo Two Zulu India Hotel``).
     Service words such as ``CQ`` and ``de`` are ignored.
     """
+    if len(text) > MAX_LABEL_TEXT:
+        raise LabelError(
+            f"слишком длинный ввод (максимум {MAX_LABEL_TEXT} символов)"
+        )
     raw = text.strip()
     if not raw:
         raise LabelError("введите позывной")
+    if not _ALLOWED_INPUT_RE.fullmatch(raw):
+        raise LabelError(
+            "недопустимые символы: используйте латиницу, кириллицу "
+            "для фонетики, цифры, пробел, запятую и /"
+        )
 
     compact = raw.upper().replace(" ", "")
     if (
@@ -245,9 +297,18 @@ def parse_labels(text: str) -> tuple[list[str], list[str]]:
     The operator types both, in the order heard, separated by a comma; the
     model target is then the concatenation of their tokens.
     """
+    if len(text) > MAX_LABEL_TEXT:
+        raise LabelError(
+            f"слишком длинный ввод (максимум {MAX_LABEL_TEXT} символов)"
+        )
     chunks = [chunk for chunk in re.split(r"[,;\n]+", text) if chunk.strip()]
     if not chunks:
         raise LabelError("введите позывной")
+    if len(chunks) > MAX_CALLSIGNS_PER_LABEL:
+        raise LabelError(
+            "слишком много позывных в одной метке "
+            f"(максимум {MAX_CALLSIGNS_PER_LABEL})"
+        )
     callsigns: list[str] = []
     tokens: list[str] = []
     for chunk in chunks:
