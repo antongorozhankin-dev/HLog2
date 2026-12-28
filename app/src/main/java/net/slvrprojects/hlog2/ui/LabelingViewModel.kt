@@ -6,10 +6,12 @@ import android.media.MediaPlayer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import net.slvrprojects.hlog2.R
 import net.slvrprojects.hlog2.audio.CallsignValidator
@@ -28,6 +30,8 @@ data class LabelingUiState(
     val submitting: Boolean = false,
     val audioReady: Boolean = false,
     val playing: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
     val relabeling: Boolean = false,
     val done: Boolean = false,
     val error: String? = null,
@@ -41,6 +45,7 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
 
     private var player: MediaPlayer? = null
     private var loadingJob: Job? = null
+    private var progressJob: Job? = null
 
     init {
         loadNext()
@@ -62,6 +67,8 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
                     input = "",
                     audioReady = false,
                     playing = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
                     relabeling = false,
                     done = false,
                     error = null,
@@ -112,6 +119,8 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
                     input = "",
                     audioReady = false,
                     playing = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
                     relabeling = false,
                     done = false,
                     error = null,
@@ -158,6 +167,8 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
                     relabeling = clip.status.isNotBlank(),
                     audioReady = false,
                     playing = false,
+                    positionMs = 0L,
+                    durationMs = clip.durationMs.coerceAtLeast(0L),
                     error = LabelerApi.errorMessage(app, audioError),
                 )
             }
@@ -176,6 +187,8 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
                 relabeling = clip.status.isNotBlank(),
                 audioReady = prepared,
                 playing = false,
+                positionMs = 0L,
+                durationMs = clip.durationMs.coerceAtLeast(0L),
                 done = false,
                 error = if (prepared) null else app.getString(R.string.labeling_error_audio),
             )
@@ -275,12 +288,25 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
         try {
             if (mediaPlayer.isPlaying) {
                 mediaPlayer.pause()
-                _ui.update { it.copy(playing = false) }
+                stopProgressUpdates()
+                _ui.update {
+                    it.copy(
+                        playing = false,
+                        positionMs = playerPositionMs(mediaPlayer),
+                    )
+                }
             } else {
+                val duration = playerDurationMs(mediaPlayer)
+                if (duration > 0L && playerPositionMs(mediaPlayer) >= duration) {
+                    mediaPlayer.seekTo(0)
+                    _ui.update { it.copy(positionMs = 0L) }
+                }
                 mediaPlayer.start()
                 _ui.update { it.copy(playing = true) }
+                startProgressUpdates()
             }
         } catch (_: Throwable) {
+            stopProgressUpdates()
             _ui.update { it.copy(playing = false) }
         }
     }
@@ -292,9 +318,28 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
         try {
             mediaPlayer.seekTo(0)
             mediaPlayer.start()
-            _ui.update { it.copy(playing = true) }
+            _ui.update { it.copy(playing = true, positionMs = 0L) }
+            startProgressUpdates()
         } catch (_: Throwable) {
+            stopProgressUpdates()
             _ui.update { it.copy(playing = false) }
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val current = _ui.value
+        if (!current.audioReady || current.clip == null) return
+        val mediaPlayer = player ?: return
+        val duration = current.durationMs.coerceAtLeast(0L)
+        val target = if (duration > 0L) {
+            positionMs.coerceIn(0L, duration)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
+        try {
+            mediaPlayer.seekTo(target.toInt())
+            _ui.update { it.copy(positionMs = target) }
+        } catch (_: Throwable) {
         }
     }
 
@@ -304,8 +349,56 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
             if (mediaPlayer.isPlaying) mediaPlayer.pause()
         } catch (_: Throwable) {
         }
-        _ui.update { it.copy(playing = false) }
+        stopProgressUpdates()
+        _ui.update {
+            it.copy(
+                playing = false,
+                positionMs = playerPositionMs(mediaPlayer),
+            )
+        }
     }
+
+    private fun startProgressUpdates() {
+        progressJob?.cancel()
+        progressJob = viewModelScope.launch {
+            while (isActive) {
+                val mediaPlayer = player ?: break
+                val position = playerPositionMs(mediaPlayer)
+                val duration = playerDurationMs(mediaPlayer)
+                _ui.update { state ->
+                    val effectiveDuration = if (duration > 0L) duration else state.durationMs
+                    state.copy(
+                        positionMs = if (effectiveDuration > 0L) {
+                            position.coerceIn(0L, effectiveDuration)
+                        } else {
+                            position
+                        },
+                        durationMs = effectiveDuration,
+                    )
+                }
+                delay(PROGRESS_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopProgressUpdates() {
+        progressJob?.cancel()
+        progressJob = null
+    }
+
+    private fun playerPositionMs(mediaPlayer: MediaPlayer): Long =
+        try {
+            mediaPlayer.currentPosition.toLong().coerceAtLeast(0L)
+        } catch (_: Throwable) {
+            0L
+        }
+
+    private fun playerDurationMs(mediaPlayer: MediaPlayer): Long =
+        try {
+            mediaPlayer.duration.toLong().coerceAtLeast(0L)
+        } catch (_: Throwable) {
+            0L
+        }
 
     private fun clipFile(id: Int): File =
         File(File(app.cacheDir, "labeler"), "clip_$id.wav")
@@ -324,8 +417,17 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
                     .build(),
             )
             mediaPlayer.setDataSource(file.absolutePath)
-            mediaPlayer.setOnCompletionListener {
-                _ui.update { it.copy(playing = false) }
+            mediaPlayer.setOnCompletionListener { completed ->
+                stopProgressUpdates()
+                val duration = playerDurationMs(completed)
+                _ui.update { state ->
+                    val effectiveDuration = if (duration > 0L) duration else state.durationMs
+                    state.copy(
+                        playing = false,
+                        positionMs = effectiveDuration,
+                        durationMs = effectiveDuration,
+                    )
+                }
             }
             mediaPlayer.setOnErrorListener { _, _, _ ->
                 releasePlayer()
@@ -342,6 +444,7 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
     }
 
     private fun releasePlayer() {
+        stopProgressUpdates()
         val mediaPlayer = player
         player = null
         if (mediaPlayer != null) {
@@ -367,5 +470,6 @@ class LabelingViewModel(private val app: Application) : ViewModel() {
 
     private companion object {
         const val WAV_HEADER_SIZE = 44L
+        const val PROGRESS_INTERVAL_MS = 100L
     }
 }

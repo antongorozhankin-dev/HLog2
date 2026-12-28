@@ -26,10 +26,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -60,6 +63,12 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+/** Noto Sans Mono has a slashed zero, so 0 and O are easy to distinguish. */
+private val LabelCallsignFont = FontFamily(
+    Font(R.font.noto_sans_mono_regular, FontWeight.Normal),
+    Font(R.font.noto_sans_mono_bold, FontWeight.Bold),
+)
 
 @Composable
 fun LabelingScreen(viewModel: LabelingViewModel) {
@@ -123,6 +132,7 @@ fun LabelingScreen(viewModel: LabelingViewModel) {
                     onLanguage = viewModel::setLanguage,
                     onPlay = viewModel::playPause,
                     onReplay = viewModel::replay,
+                    onSeek = viewModel::seekTo,
                     onSave = { viewModel.save("labeled") },
                     onNoise = { viewModel.save("noise") },
                     onSkip = { viewModel.save("skip") },
@@ -256,6 +266,7 @@ private fun ClipCard(
     onLanguage: (String) -> Unit,
     onPlay: () -> Unit,
     onReplay: () -> Unit,
+    onSeek: (Long) -> Unit,
     onSave: () -> Unit,
     onNoise: () -> Unit,
     onSkip: () -> Unit,
@@ -322,7 +333,51 @@ private fun ClipCard(
 
             Spacer(Modifier.height(10.dp))
             Waveform(clip.waveform)
-            Spacer(Modifier.height(10.dp))
+
+            val durationMs = if (state.durationMs > 0L) state.durationMs else clip.durationMs
+            var seekFraction by remember(clip.id) { mutableStateOf(0f) }
+            var seeking by remember(clip.id) { mutableStateOf(false) }
+            LaunchedEffect(state.positionMs, durationMs, seeking) {
+                if (!seeking && durationMs > 0L) {
+                    seekFraction = (state.positionMs.toFloat() / durationMs.toFloat())
+                        .coerceIn(0f, 1f)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Slider(
+                value = seekFraction,
+                onValueChange = { value ->
+                    seeking = true
+                    seekFraction = value
+                },
+                onValueChangeFinished = {
+                    val target = (seekFraction * durationMs).toLong()
+                    onSeek(target)
+                    if (durationMs > 0L) {
+                        seekFraction = (target.toFloat() / durationMs.toFloat())
+                            .coerceIn(0f, 1f)
+                    }
+                    seeking = false
+                },
+                enabled = state.audioReady && !state.submitting && durationMs > 0L,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                val shownPosition = if (seeking) {
+                    (seekFraction * durationMs).toLong()
+                } else {
+                    state.positionMs
+                }
+                Text(
+                    text = "${formatPlaybackTime(shownPosition)} / ${formatPlaybackTime(durationMs)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -368,7 +423,8 @@ private fun ClipCard(
                     capitalization = KeyboardCapitalization.Characters,
                 ),
                 textStyle = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = LabelCallsignFont,
+                    fontWeight = FontWeight.Bold,
                 ),
             )
 
@@ -640,4 +696,11 @@ private fun formatUtc(ms: Long): String {
     val format = SimpleDateFormat("dd.MM HH:mm:ss", Locale.getDefault())
     format.timeZone = TimeZone.getTimeZone("UTC")
     return format.format(Date(ms)) + " UTC"
+}
+
+private fun formatPlaybackTime(ms: Long): String {
+    val totalSeconds = max(0L, ms) / 1000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return String.format(Locale.US, "%d:%02d", minutes, seconds)
 }
