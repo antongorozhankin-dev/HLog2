@@ -1,6 +1,7 @@
 package net.slvrprojects.hlog2.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +10,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Build
+import android.os.PowerManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -340,10 +342,13 @@ private const val SECRET_INFO_CLICKS = 10
 private const val INFO_OPEN_DELAY_MS = 650L
 
 private class SecretAudioPlayer(private val context: Context) {
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private var player: MediaPlayer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     fun play() {
         release()
+        acquireWakeLock()
         val mediaPlayer = MediaPlayer()
         try {
             mediaPlayer.setAudioAttributes(
@@ -360,11 +365,17 @@ private class SecretAudioPlayer(private val context: Context) {
                 )
             }
             mediaPlayer.setOnCompletionListener { completed ->
-                if (player === completed) player = null
+                if (player === completed) {
+                    player = null
+                    releaseWakeLock()
+                }
                 completed.releaseQuietly()
             }
             mediaPlayer.setOnErrorListener { failed, _, _ ->
-                if (player === failed) player = null
+                if (player === failed) {
+                    player = null
+                    releaseWakeLock()
+                }
                 failed.releaseQuietly()
                 true
             }
@@ -372,6 +383,7 @@ private class SecretAudioPlayer(private val context: Context) {
             mediaPlayer.start()
             player = mediaPlayer
         } catch (_: Throwable) {
+            releaseWakeLock()
             mediaPlayer.releaseQuietly()
         }
     }
@@ -386,6 +398,24 @@ private class SecretAudioPlayer(private val context: Context) {
             }
             current.releaseQuietly()
         }
+        releaseWakeLock()
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        wakeLock = powerManager
+            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "hlog2:secretAudio")
+            .apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { lock -> if (lock.isHeld) lock.release() }
+        wakeLock = null
     }
 
     private fun MediaPlayer.releaseQuietly() {
