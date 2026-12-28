@@ -8,7 +8,6 @@
     <string name="action_start">Старт</string>
     <string name="action_stop">Стоп</string>
     <string name="action_share">Отправить</string>
-    <string name="action_email">Отправить по email</string>
     <string name="action_upload">Загрузить на сервер</string>
     <string name="action_upload_all">Загрузить все</string>
     <string name="action_delete">Удалить</string>
@@ -55,11 +54,8 @@
     <string name="pc_export_permission_denied">Нужно разрешение «Устройства поблизости» для доступа к локальной сети.</string>
 
     <string name="share_title">Отправить</string>
-    <string name="share_chooser_email">Отправить по email</string>
     <string name="share_no_app">Нет приложения для отправки файла</string>
     <string name="listener_share_all_title">Отправить все семплы</string>
-    <string name="email_subject">Hlog2: %1$s</string>
-    <string name="email_body">Запись эфира из Hlog2 (для датасета).\n\nФайл: %1$s\nРазмер: %2$s\n\nВремя в имени файла указано в UTC.</string>
     <string name="format_seconds">%1$.1f с</string>
     <string name="size_bytes">%1$d Б</string>
     <string name="size_kb">%1$.0f КБ</string>
@@ -85,7 +81,7 @@
     <string name="record_hint">Запись идёт непрерывно: от «Старта» до «Стопа». Файлы сохраняются частями по 5 минут (~10 МБ) — так их удобнее отправлять.\n\nРасход: около 115 МБ в час.</string>
     <string name="samples_about_title">Что здесь происходит</string>
     <string name="samples_about_record">«Старт» включает непрерывную запись звука с микрофона. Запись идёт до «Стопа» и автоматически делится на WAV-части по 5 минут (~10 МБ). Расход — около 115 МБ в час.</string>
-    <string name="samples_about_local">Части сохраняются только на этом телефоне. Их можно удалить, отправить по email или поделиться вручную.</string>
+    <string name="samples_about_local">Части сохраняются только на этом телефоне. Их можно удалить или отправить вручную через «Поделиться».</string>
     <string name="samples_about_upload">Кнопка «Загрузить» отправляет WAV на временный закрытый сервер разметчика — только для подготовки датасета. Дальше разметчика данные не уходят. В списке видно, какие файлы ещё не загружены, а какие уже отмечены «Загружено». «Загрузить все» пропускает уже отправленные файлы.</string>
     <string name="samples_not_uploaded_count">Не загружено: %1$d</string>
     <string name="samples_all_uploaded">✓ Все файлы загружены</string>

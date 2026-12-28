@@ -9,14 +9,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Needed to find mail clients for the "send by email" button (Android 11+). -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.SENDTO" />
-            <data android:scheme="mailto" />
-        </intent>
-    </queries>
-
     <application
         android:name=".Hlog2Application"
         android:allowBackup="false"

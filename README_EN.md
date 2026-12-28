@@ -40,7 +40,7 @@ labelling a dataset.
   - WAV + JSON metadata (UTC time, duration, phone model, source, recording
     language — detected automatically from the phone locale, operator callsign
     from the “Who is recording” field);
-  - share a part via “Share”, email, or upload the WAV to the labeler server
+  - share a part via “Share” or upload the WAV to the labeler server
     (if configured locally), plus export all samples as a ZIP; the operator
     callsign is stored in the sidecar and sent on upload;
   - the list shows which samples are not uploaded to the server yet (“Not

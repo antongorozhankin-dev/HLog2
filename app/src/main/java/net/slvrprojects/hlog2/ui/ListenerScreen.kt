@@ -292,7 +292,6 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
                     onUpload = { viewModel.uploadSample(sample) },
                     onCancelUpload = { viewModel.cancelUpload(sample.wav.name) },
                     onShare = { shareFile(context, sample.wav) },
-                    onEmail = { emailFile(context, sample.wav) },
                     onCopyName = { copySampleName(context, sample.wav.name) },
                     onDelete = { viewModel.deleteSample(sample) },
                 )
@@ -788,7 +787,6 @@ private fun SampleRow(
     onUpload: () -> Unit,
     onCancelUpload: () -> Unit,
     onShare: () -> Unit,
-    onEmail: () -> Unit,
     onCopyName: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -862,13 +860,6 @@ private fun SampleRow(
                 Icon(
                     painter = painterResource(R.drawable.ic_share),
                     contentDescription = stringResource(R.string.action_share),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-            IconButton(onClick = onEmail) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_email),
-                    contentDescription = stringResource(R.string.action_email),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
