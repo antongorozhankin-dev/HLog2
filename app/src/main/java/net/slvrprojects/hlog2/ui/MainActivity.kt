@@ -45,13 +45,15 @@ class MainActivity : ComponentActivity() {
                 val context = LocalContext.current
                 val availableUpdate by updateViewModel.update.collectAsStateWithLifecycle()
 
-                // Callsign recognition is the default tab; sample recording lives
-                // on the second tab. The selected tab survives rotation.
+                // Recognition is temporarily hidden; sample recording is the
+                // default tab and labeling is the second one. The selected tab
+                // survives rotation, but a previously saved hidden tab falls
+                // back to samples.
                 var activeTabName by rememberSaveable {
-                    mutableStateOf(MainTab.RECOGNITION.name)
+                    mutableStateOf(MainTab.default.name)
                 }
-                val activeTab = MainTab.entries.firstOrNull { it.name == activeTabName }
-                    ?: MainTab.RECOGNITION
+                val activeTab = MainTab.visible.firstOrNull { it.name == activeTabName }
+                    ?: MainTab.default
 
                 MainScreen(
                     activeTab = activeTab,

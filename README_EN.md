@@ -21,7 +21,7 @@ labelling a dataset.
 
 ## Features
 
-- **QSO recognition (default tab)**:
+- **QSO recognition (tab temporarily hidden from the UI, code kept)**:
   - 16 kHz mono PCM16 microphone capture (`UNPROCESSED` with a fallback to
     `MIC`, AGC/NS/AEC disabled);
   - 300–2700 Hz band-pass filter and soft saturation;
@@ -34,7 +34,7 @@ labelling a dataset.
     and the log is written to `callsigns.jsonl`.
   - Frequency, band, and mode are entered manually by the operator; the app
     does not determine them.
-- **Sample recording (second tab)**:
+- **Sample recording (default tab)** and **QSO labeling**:
   - continuous recording from “Start” to “Stop”, split into 5-minute parts
     (~10 MB) without gaps at the joins;
   - WAV + JSON metadata (UTC time, duration, phone model, source, recording

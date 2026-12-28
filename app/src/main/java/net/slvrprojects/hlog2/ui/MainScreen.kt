@@ -24,11 +24,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.slvrprojects.hlog2.R
 
-/** Bottom tabs of the app: callsign recognition is the default screen. */
+/** Bottom tabs of the app. Recognition is temporarily hidden from navigation. */
 enum class MainTab {
+    /** Kept for later; the screen and recognition pipeline are still in the app. */
     RECOGNITION,
     SAMPLES,
-    LABELING,
+    LABELING;
+
+    companion object {
+        val visible: List<MainTab> = listOf(SAMPLES, LABELING)
+        val default: MainTab = SAMPLES
+    }
 }
 
 @Composable
@@ -75,24 +81,19 @@ private fun MainBottomBar(
                 .selectableGroup()
                 .padding(vertical = 12.dp),
         ) {
-            MainTabItem(
-                title = stringResource(R.string.tab_recognition),
-                selected = activeTab == MainTab.RECOGNITION,
-                onClick = { onTabSelected(MainTab.RECOGNITION) },
-                modifier = Modifier.weight(1f),
-            )
-            MainTabItem(
-                title = stringResource(R.string.tab_samples),
-                selected = activeTab == MainTab.SAMPLES,
-                onClick = { onTabSelected(MainTab.SAMPLES) },
-                modifier = Modifier.weight(1f),
-            )
-            MainTabItem(
-                title = stringResource(R.string.tab_labeling),
-                selected = activeTab == MainTab.LABELING,
-                onClick = { onTabSelected(MainTab.LABELING) },
-                modifier = Modifier.weight(1f),
-            )
+            MainTab.visible.forEach { tab ->
+                val title = when (tab) {
+                    MainTab.SAMPLES -> stringResource(R.string.tab_samples)
+                    MainTab.LABELING -> stringResource(R.string.tab_labeling)
+                    MainTab.RECOGNITION -> ""
+                }
+                MainTabItem(
+                    title = title,
+                    selected = activeTab == tab,
+                    onClick = { onTabSelected(tab) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
