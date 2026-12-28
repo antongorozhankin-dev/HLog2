@@ -332,8 +332,8 @@ Results of three runs on the same held-out validation set:
 
 ## Acknowledgements
 
-Thanks to the radio amateurs **R2ZS, R2ZCA, R2ZK, R5ZM, R5ZO, UA3ZNQ, RV3Z, R3XCR**
-for helping the project. Special thanks to **R2ZIH**.
+Thanks to the radio amateurs **R2ZS, R2ZCA, R2ZK, R5ZM, R5ZO, RV3Z, R3XCR**
+for helping the project. Special thanks to **R2ZIH, UA3ZNQ**.
 
 The project was made with the help of **DeepSeek v4.1 flash**.
 

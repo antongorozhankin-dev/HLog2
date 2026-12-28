@@ -54,12 +54,14 @@ private val THANKS = listOf(
     "R2ZK",
     "R5ZM",
     "R5ZO",
-    "UA3ZNQ",
     "RV3Z",
     "R3XCR",
 )
 
-private const val SPECIAL_THANKS_CALLSIGN = "R2ZIH"
+private val SPECIAL_THANKS = listOf(
+    "R2ZIH",
+    "UA3ZNQ",
+)
 
 @Composable
 private fun InfoScreen(onBack: () -> Unit) {
@@ -139,12 +141,15 @@ private fun SpecialThanksCard() {
                 style = MaterialTheme.typography.titleMedium,
             )
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = SPECIAL_THANKS_CALLSIGN,
-                style = MaterialTheme.typography.headlineSmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            SPECIAL_THANKS.forEach { callsign ->
+                Text(
+                    text = callsign,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
+            }
         }
     }
 }
