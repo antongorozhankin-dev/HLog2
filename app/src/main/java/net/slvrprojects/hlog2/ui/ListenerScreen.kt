@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,10 +44,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +74,9 @@ import net.slvrprojects.hlog2.core.CaptureCore
 import net.slvrprojects.hlog2.core.LocalSampleServer
 import net.slvrprojects.hlog2.core.SampleStore
 import net.slvrprojects.hlog2.core.ServerUpload
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,6 +91,17 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
     var permissionDenied by remember { mutableStateOf(false) }
     var localExportPermissionDenied by remember { mutableStateOf(false) }
     var recorderCallsign by remember { mutableStateOf(state.recorderCallsign) }
+    val coroutineScope = rememberCoroutineScope()
+    var infoClickCount by remember { mutableIntStateOf(0) }
+    var pendingInfoOpen by remember { mutableStateOf<Job?>(null) }
+    val secretAudioPlayer = remember(context) { SecretAudioPlayer(context) }
+
+    DisposableEffect(secretAudioPlayer) {
+        onDispose {
+            pendingInfoOpen?.cancel()
+            secretAudioPlayer.release()
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -196,7 +215,18 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
             Header(
                 state = state,
                 onInfo = {
-                    context.startActivity(Intent(context, InfoActivity::class.java))
+                    pendingInfoOpen?.cancel()
+                    infoClickCount += 1
+                    if (infoClickCount >= SECRET_INFO_CLICKS) {
+                        infoClickCount = 0
+                        secretAudioPlayer.play()
+                    } else {
+                        pendingInfoOpen = coroutineScope.launch {
+                            delay(INFO_OPEN_DELAY_MS)
+                            infoClickCount = 0
+                            context.startActivity(Intent(context, InfoActivity::class.java))
+                        }
+                    }
                 },
             )
         }
@@ -302,6 +332,66 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
                     onDelete = { viewModel.deleteSample(sample) },
                 )
             }
+        }
+    }
+}
+
+private const val SECRET_INFO_CLICKS = 10
+private const val INFO_OPEN_DELAY_MS = 650L
+
+private class SecretAudioPlayer(private val context: Context) {
+    private var player: MediaPlayer? = null
+
+    fun play() {
+        release()
+        val mediaPlayer = MediaPlayer()
+        try {
+            mediaPlayer.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            context.assets.openFd("1.mp4").use { descriptor ->
+                mediaPlayer.setDataSource(
+                    descriptor.fileDescriptor,
+                    descriptor.startOffset,
+                    descriptor.length,
+                )
+            }
+            mediaPlayer.setOnCompletionListener { completed ->
+                if (player === completed) player = null
+                completed.releaseQuietly()
+            }
+            mediaPlayer.setOnErrorListener { failed, _, _ ->
+                if (player === failed) player = null
+                failed.releaseQuietly()
+                true
+            }
+            mediaPlayer.prepare()
+            mediaPlayer.start()
+            player = mediaPlayer
+        } catch (_: Throwable) {
+            mediaPlayer.releaseQuietly()
+        }
+    }
+
+    fun release() {
+        val current = player
+        player = null
+        if (current != null) {
+            try {
+                if (current.isPlaying) current.stop()
+            } catch (_: Throwable) {
+            }
+            current.releaseQuietly()
+        }
+    }
+
+    private fun MediaPlayer.releaseQuietly() {
+        try {
+            release()
+        } catch (_: Throwable) {
         }
     }
 }

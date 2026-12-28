@@ -224,8 +224,8 @@ abstract class GenerateCrashConfigTask : DefaultTask() {
     }
 }
 
-val appVersionCode = 34
-val appVersionName = "0.8.18"
+val appVersionCode = 35
+val appVersionName = "0.8.19"
 
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -303,6 +303,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    androidResources {
+        noCompress += "mp4"
     }
 
     packaging {
