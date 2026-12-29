@@ -340,6 +340,7 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
 
 private const val SECRET_INFO_CLICKS = 10
 private const val INFO_OPEN_DELAY_MS = 650L
+private val SECRET_AUDIO_FILES = listOf("1.mp4", "2.mp4")
 
 private class SecretAudioPlayer(private val context: Context) {
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -357,7 +358,7 @@ private class SecretAudioPlayer(private val context: Context) {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build(),
             )
-            context.assets.openFd("1.mp4").use { descriptor ->
+            context.assets.openFd(SECRET_AUDIO_FILES.random()).use { descriptor ->
                 mediaPlayer.setDataSource(
                     descriptor.fileDescriptor,
                     descriptor.startOffset,
