@@ -224,8 +224,8 @@ abstract class GenerateCrashConfigTask : DefaultTask() {
     }
 }
 
-val appVersionCode = 37
-val appVersionName = "0.8.21"
+val appVersionCode = 38
+val appVersionName = "0.8.22"
 
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {

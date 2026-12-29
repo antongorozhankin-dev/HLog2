@@ -12,6 +12,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.PowerManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -96,7 +97,14 @@ fun ListenerScreen(viewModel: CaptureViewModel) {
     val coroutineScope = rememberCoroutineScope()
     var infoClickCount by remember { mutableIntStateOf(0) }
     var pendingInfoOpen by remember { mutableStateOf<Job?>(null) }
-    val secretAudioPlayer = remember(context) { SecretAudioPlayer(context) }
+    var secretAudioPlaying by remember { mutableStateOf(false) }
+    val secretAudioPlayer = remember(context) {
+        SecretAudioPlayer(context) { playing -> secretAudioPlaying = playing }
+    }
+
+    BackHandler(enabled = secretAudioPlaying) {
+        secretAudioPlayer.release()
+    }
 
     DisposableEffect(secretAudioPlayer) {
         onDispose {
@@ -342,7 +350,10 @@ private const val SECRET_INFO_CLICKS = 10
 private const val INFO_OPEN_DELAY_MS = 650L
 private val SECRET_AUDIO_FILES = listOf("1.mp4", "2.mp4")
 
-private class SecretAudioPlayer(private val context: Context) {
+private class SecretAudioPlayer(
+    private val context: Context,
+    private val onPlayingChanged: (Boolean) -> Unit = {},
+) {
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private var player: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -369,6 +380,7 @@ private class SecretAudioPlayer(private val context: Context) {
                 if (player === completed) {
                     player = null
                     releaseWakeLock()
+                    onPlayingChanged(false)
                 }
                 completed.releaseQuietly()
             }
@@ -376,6 +388,7 @@ private class SecretAudioPlayer(private val context: Context) {
                 if (player === failed) {
                     player = null
                     releaseWakeLock()
+                    onPlayingChanged(false)
                 }
                 failed.releaseQuietly()
                 true
@@ -383,6 +396,7 @@ private class SecretAudioPlayer(private val context: Context) {
             mediaPlayer.prepare()
             mediaPlayer.start()
             player = mediaPlayer
+            onPlayingChanged(true)
         } catch (_: Throwable) {
             releaseWakeLock()
             mediaPlayer.releaseQuietly()
@@ -400,6 +414,7 @@ private class SecretAudioPlayer(private val context: Context) {
             current.releaseQuietly()
         }
         releaseWakeLock()
+        onPlayingChanged(false)
     }
 
     @Suppress("DEPRECATION")
