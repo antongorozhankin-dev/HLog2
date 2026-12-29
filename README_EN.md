@@ -340,3 +340,5 @@ The project was made with the help of **DeepSeek v4.1 flash**.
 ## License
 
 MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Anton Gorozhankin (R2ZJT).
+
+<sub>Easter egg: 10 quick taps on the Info icon on the Samples tab play a random clip from `1.mp4` / `2.mp4`; Back stops playback.</sub>

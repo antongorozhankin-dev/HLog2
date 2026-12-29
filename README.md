@@ -333,3 +333,5 @@ cd training && .venv/bin/python -m unittest discover -s tests -t .
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE). Copyright (c) 2026 Anton Gorozhankin (R2ZJT).
+
+<sub>Пасхалка: 10 быстрых нажатий на значок «Инфо» на вкладке «Запись семплов» запускают случайную запись из `1.mp4` / `2.mp4`; кнопка «Назад» останавливает звук.</sub>
